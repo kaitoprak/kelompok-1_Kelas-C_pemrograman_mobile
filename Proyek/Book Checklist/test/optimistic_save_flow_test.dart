@@ -100,8 +100,9 @@ class _PendingMediaRepository implements FirestoreMediaRepository {
   Future<MediaEntry?> getById(String id) async => null;
 
   @override
-  Future<MediaEntry> save(MediaEntry entry) => completer.future;
+  Future<MediaEntry> save(MediaEntry entry, {bool wasPublic = false}) =>
+      completer.future;
 
   @override
-  Future<void> delete(String id) async {}
+  Future<void> delete(String id, {bool wasPublic = false}) async {}
 }

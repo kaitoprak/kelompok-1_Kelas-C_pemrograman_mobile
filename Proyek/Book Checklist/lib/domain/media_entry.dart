@@ -1,5 +1,7 @@
 enum MediaType { book, movie, series }
 
+enum MediaVisibility { private, public }
+
 extension MediaTypeLabel on MediaType {
   String get label => switch (this) {
     MediaType.book => 'Book',
@@ -78,6 +80,7 @@ class MediaEntry {
     this.currentEpisode = 0,
     this.rating,
     this.notes = '',
+    this.visibility = MediaVisibility.private,
     this.startedAt,
     this.completedAt,
     required this.createdAt,
@@ -103,6 +106,7 @@ class MediaEntry {
   final MediaStatus status;
   final double? rating;
   final String notes;
+  final MediaVisibility visibility;
   final DateTime? startedAt;
   final DateTime? completedAt;
   final DateTime createdAt;
@@ -149,6 +153,7 @@ class MediaEntry {
     double? rating,
     bool clearRating = false,
     String? notes,
+    MediaVisibility? visibility,
     DateTime? startedAt,
     bool clearStartedAt = false,
     DateTime? completedAt,
@@ -175,6 +180,7 @@ class MediaEntry {
     status: status ?? this.status,
     rating: clearRating ? null : rating ?? this.rating,
     notes: notes ?? this.notes,
+    visibility: visibility ?? this.visibility,
     startedAt: clearStartedAt ? null : startedAt ?? this.startedAt,
     completedAt: clearCompletedAt ? null : completedAt ?? this.completedAt,
     createdAt: createdAt ?? this.createdAt,
@@ -201,6 +207,7 @@ class MediaEntry {
     'status': status.name,
     'rating': rating,
     'notes': notes,
+    'visibility': visibility.name,
     'started_at': startedAt?.millisecondsSinceEpoch,
     'completed_at': completedAt?.millisecondsSinceEpoch,
     'created_at': createdAt.millisecondsSinceEpoch,
@@ -227,6 +234,9 @@ class MediaEntry {
     status: MediaStatus.values.byName(map['status']! as String),
     rating: (map['rating'] as num?)?.toDouble(),
     notes: map['notes'] as String? ?? '',
+    visibility: MediaVisibility.values.byName(
+      map['visibility'] as String? ?? MediaVisibility.private.name,
+    ),
     startedAt: _date(map['started_at']),
     completedAt: _date(map['completed_at']),
     createdAt: _date(map['created_at']) ?? DateTime.now(),

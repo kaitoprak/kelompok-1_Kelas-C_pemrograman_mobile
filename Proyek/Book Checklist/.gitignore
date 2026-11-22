@@ -51,5 +51,7 @@ app.*.map.json
 
 docs/
 
-functions/node_modules/
+**/node_modules/
 functions/lib/
+# Local run secrets (copy env.example.json to env.json)
+env.json

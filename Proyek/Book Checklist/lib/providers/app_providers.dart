@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/auth_repository.dart';
+import '../data/daily_reminder_service.dart';
 import '../data/media_catalog_service.dart';
 import '../data/firestore_media_repository.dart';
 import '../domain/media_entry.dart';
@@ -38,6 +39,10 @@ final mediaRepositoryProvider = Provider<FirestoreMediaRepository>(
   ),
 );
 
+final dailyReminderServiceProvider = Provider<DailyReminderService>(
+  (ref) => DailyReminderService(),
+);
+
 final mediaEntriesProvider =
     AsyncNotifierProvider<MediaEntriesController, List<MediaEntry>>(
       MediaEntriesController.new,
@@ -63,7 +68,10 @@ class MediaEntriesController extends AsyncNotifier<List<MediaEntry>> {
     state = AsyncData(_upsertEntry(previousEntries, optimisticEntry));
 
     try {
-      final saved = await repository.save(optimisticEntry);
+      final saved = await repository.save(
+        optimisticEntry,
+        wasPublic: previousEntry?.visibility == MediaVisibility.public,
+      );
       final currentEntries = state.asData?.value;
       if (currentEntries == null) {
         state = AsyncData(await repository.getAll());
@@ -88,8 +96,14 @@ class MediaEntriesController extends AsyncNotifier<List<MediaEntry>> {
 
   Future<void> delete(String id) async {
     final repository = ref.read(mediaRepositoryProvider);
-    await repository.delete(id);
     final entries = state.asData?.value;
+    final existing = entries == null
+        ? await repository.getById(id)
+        : _findEntry(entries, id);
+    await repository.delete(
+      id,
+      wasPublic: existing?.visibility == MediaVisibility.public,
+    );
     state = AsyncData(
       entries == null
           ? await repository.getAll()
@@ -172,5 +186,32 @@ class ProfileNameController extends AsyncNotifier<String> {
     await _preferences.setString(_key, name);
     await ref.read(firebaseAuthProvider).currentUser?.updateDisplayName(name);
     state = AsyncData(name);
+  }
+}
+
+final dailyReminderProvider =
+    AsyncNotifierProvider<DailyReminderController, String?>(
+      DailyReminderController.new,
+    );
+
+class DailyReminderController extends AsyncNotifier<String?> {
+  static const _key = 'daily_reminder_time';
+  final _preferences = SharedPreferencesAsync();
+
+  @override
+  Future<String?> build() => _preferences.getString(_key);
+
+  Future<void> set(TimeOfDay time) async {
+    final value =
+        '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
+    await ref.read(dailyReminderServiceProvider).schedule(time);
+    await _preferences.setString(_key, value);
+    state = AsyncData(value);
+  }
+
+  Future<void> disable() async {
+    await ref.read(dailyReminderServiceProvider).cancel();
+    await _preferences.remove(_key);
+    state = const AsyncData(null);
   }
 }
