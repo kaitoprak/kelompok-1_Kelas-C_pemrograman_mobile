@@ -15,7 +15,7 @@ class AppDatabase {
         : path ?? p.join(await getDatabasesPath(), 'myshelf.db');
     _database = await openDatabase(
       databasePath,
-      version: 1,
+      version: 2,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE media_entries (
@@ -38,6 +38,7 @@ class AppDatabase {
             status TEXT NOT NULL,
             rating REAL,
             notes TEXT NOT NULL DEFAULT '',
+            visibility TEXT NOT NULL DEFAULT 'private',
             started_at INTEGER,
             completed_at INTEGER,
             created_at INTEGER NOT NULL,
@@ -47,6 +48,13 @@ class AppDatabase {
         await db.execute(
           'CREATE INDEX media_type_updated ON media_entries(type, updated_at DESC)',
         );
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await db.execute(
+            "ALTER TABLE media_entries ADD COLUMN visibility TEXT NOT NULL DEFAULT 'private'",
+          );
+        }
       },
     );
     return _database!;

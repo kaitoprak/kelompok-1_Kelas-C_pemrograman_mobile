@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../core/theme/app_theme.dart';
 import '../core/widgets/media_cover.dart';
 import '../core/widgets/rating_stars.dart';
 import '../core/widgets/shelf_widgets.dart';
+import '../core/utils/share_content.dart';
 import '../domain/media_entry.dart';
 import '../providers/app_providers.dart';
 
@@ -62,6 +64,13 @@ class _DetailView extends ConsumerWidget {
       appBar: AppBar(
         title: Text(entry.type.label),
         actions: [
+          IconButton(
+            tooltip: 'Share ${entry.title}',
+            onPressed: () => SharePlus.instance.share(
+              ShareParams(text: mediaShareText(entry)),
+            ),
+            icon: const Icon(Icons.share_outlined),
+          ),
           IconButton(
             tooltip: 'Edit ${entry.title}',
             onPressed: () =>
@@ -289,7 +298,7 @@ class _DetailView extends ConsumerWidget {
     );
     if (result == null || !context.mounted) return;
     final max = isBook ? entry.totalPages : entry.totalEpisodes;
-    if (max > 0 && result > max) {
+    if (result < 0 || (max > 0 && result > max)) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('Enter a value from 0 to $max')));

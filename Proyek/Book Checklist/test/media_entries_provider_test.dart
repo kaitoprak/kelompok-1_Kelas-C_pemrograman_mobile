@@ -54,6 +54,28 @@ void main() {
       expect(container.read(mediaEntriesProvider).requireValue, isEmpty);
     },
   );
+
+  test('only touches the public copy when the entry was public', () async {
+    final repository = _InMemoryMediaRepository();
+    final container = _container(repository);
+    addTearDown(container.dispose);
+    final notifier = container.read(mediaEntriesProvider.notifier);
+    await container.read(mediaEntriesProvider.future);
+
+    final saved = await notifier.save(_entry()); // new, private
+    final shared = await notifier.save(
+      saved.copyWith(visibility: MediaVisibility.public),
+    );
+    await notifier.save(shared.copyWith(visibility: MediaVisibility.private));
+    expect(repository.saveWasPublic, [false, false, true]);
+
+    final publicEntry = await notifier.save(
+      _entry().copyWith(visibility: MediaVisibility.public),
+    );
+    await notifier.delete(saved.id!); // private
+    await notifier.delete(publicEntry.id!); // public
+    expect(repository.deleteWasPublic, [false, true]);
+  });
 }
 
 ProviderContainer _container(_InMemoryMediaRepository repository) =>
@@ -69,6 +91,8 @@ class _InMemoryMediaRepository implements FirestoreMediaRepository {
   int _nextId = 0;
   int getAllCalls = 0;
   Completer<MediaEntry>? nextSaveCompleter;
+  final List<bool> saveWasPublic = [];
+  final List<bool> deleteWasPublic = [];
 
   @override
   String newEntryId() => 'entry-${++_nextId}';
@@ -86,7 +110,8 @@ class _InMemoryMediaRepository implements FirestoreMediaRepository {
   }
 
   @override
-  Future<MediaEntry> save(MediaEntry entry) async {
+  Future<MediaEntry> save(MediaEntry entry, {bool wasPublic = false}) async {
+    saveWasPublic.add(wasPublic);
     final completer = nextSaveCompleter;
     nextSaveCompleter = null;
     final saved = await (completer?.future ?? Future.value(entry));
@@ -96,7 +121,8 @@ class _InMemoryMediaRepository implements FirestoreMediaRepository {
   }
 
   @override
-  Future<void> delete(String id) async {
+  Future<void> delete(String id, {bool wasPublic = false}) async {
+    deleteWasPublic.add(wasPublic);
     _entries.removeWhere((entry) => entry.id == id);
   }
 }

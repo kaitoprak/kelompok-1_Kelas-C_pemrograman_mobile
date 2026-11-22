@@ -69,6 +69,30 @@ void main() {
 
     expect(MediaEntry.fromMap(original.toMap()).id, 'shelf-item-42');
   });
+
+  test(
+    'keeps visibility private by default and persists public visibility',
+    () {
+      final privateEntry = _entry(type: MediaType.book);
+      final publicEntry = privateEntry.copyWith(
+        visibility: MediaVisibility.public,
+      );
+
+      expect(privateEntry.visibility, MediaVisibility.private);
+      expect(
+        MediaEntry.fromMap(publicEntry.toMap()).visibility,
+        MediaVisibility.public,
+      );
+      expect(
+        MediaEntry.fromMap({
+          'type': 'book',
+          'title': 'Legacy',
+          'status': 'wantToRead',
+        }).visibility,
+        MediaVisibility.private,
+      );
+    },
+  );
 }
 
 MediaEntry _entry({

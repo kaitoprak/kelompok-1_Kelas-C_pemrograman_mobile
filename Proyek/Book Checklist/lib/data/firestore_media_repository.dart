@@ -34,19 +34,54 @@ class FirestoreMediaRepository {
     return data == null ? null : _fromDocument(document.id, data);
   }
 
-  Future<MediaEntry> save(MediaEntry entry) async {
+  /// Saves [entry] and keeps its shared copy in `public_media` in sync.
+  ///
+  /// The public copy is only removed when [wasPublic] says one exists: a
+  /// delete of a missing document is rejected by the security rules on older
+  /// deployments, which would fail the whole batch (and the save with it).
+  Future<MediaEntry> save(MediaEntry entry, {bool wasPublic = false}) async {
     final collection = _entriesForCurrentUser();
     final document = entry.id == null
         ? collection.doc()
         : collection.doc(entry.id);
     final data = entry.toMap()..remove('id');
-    await document.set(data);
+    final userId = _firebaseAuth.currentUser!.uid;
+    final publicDocument = _firestore
+        .collection('public_media')
+        .doc('${userId}_${document.id}');
+    final batch = _firestore.batch()..set(document, data);
+    if (entry.visibility == MediaVisibility.public) {
+      batch.set(publicDocument, _publicCopy(entry, userId));
+    } else if (wasPublic) {
+      batch.delete(publicDocument);
+    }
+    await batch.commit();
     return entry.copyWith(id: document.id);
   }
 
-  Future<void> delete(String id) async {
-    await _entriesForCurrentUser().doc(id).delete();
+  Future<void> delete(String id, {bool wasPublic = false}) async {
+    final userId = _firebaseAuth.currentUser!.uid;
+    final batch = _firestore.batch()..delete(_entriesForCurrentUser().doc(id));
+    if (wasPublic) {
+      batch.delete(_firestore.collection('public_media').doc('${userId}_$id'));
+    }
+    await batch.commit();
   }
+
+  Map<String, Object?> _publicCopy(MediaEntry entry, String userId) => {
+    'owner_id': userId,
+    'type': entry.type.name,
+    'title': entry.title,
+    'creator': entry.creator,
+    'image_url': entry.imageUrl,
+    'genre': entry.genre,
+    'release_year': entry.releaseYear,
+    'duration_minutes': entry.durationMinutes,
+    'synopsis': entry.synopsis,
+    'total_seasons': entry.totalSeasons,
+    'total_episodes': entry.totalEpisodes,
+    'shared_at': FieldValue.serverTimestamp(),
+  };
 
   MediaEntry _fromDocument(String id, Map<String, dynamic> data) {
     return MediaEntry.fromMap({

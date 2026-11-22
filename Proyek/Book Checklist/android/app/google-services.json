@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "215165511242",
+    "project_id": "book-checklist-c4a96",
+    "storage_bucket": "book-checklist-c4a96.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:215165511242:android:7dd1399f8fd7beca08a8b3",
+        "android_client_info": {
+          "package_name": "com.myshelf.my_shelf"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "215165511242-gtcf4icv453k117rgak6q7m016gn8kbs.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAp32-2i8typXW-w0CFvHt7n2FI_nIgxLo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "215165511242-gtcf4icv453k117rgak6q7m016gn8kbs.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

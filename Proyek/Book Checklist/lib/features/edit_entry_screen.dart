@@ -12,12 +12,29 @@ import '../core/widgets/rating_stars.dart';
 import '../data/media_catalog_service.dart';
 import '../domain/media_entry.dart';
 import '../providers/app_providers.dart';
+import 'barcode_scanner_screen.dart';
 
 class EditEntryScreen extends ConsumerStatefulWidget {
   const EditEntryScreen({super.key, required this.type, this.entry});
 
   final MediaType type;
   final MediaEntry? entry;
+
+  static final firstAllowedDate = DateTime(1900);
+
+  /// Started/finished dates record something that already happened, so they
+  /// may not lie in the future (or before 1900).
+  static String? dateError(DateTime? date, String label, {DateTime? now}) {
+    if (date == null) return null;
+    final today = DateUtils.dateOnly(now ?? DateTime.now());
+    if (DateUtils.dateOnly(date).isAfter(today)) {
+      return '$label date cannot be in the future';
+    }
+    if (date.isBefore(firstAllowedDate)) {
+      return '$label date must be in 1900 or later';
+    }
+    return null;
+  }
 
   @override
   ConsumerState<EditEntryScreen> createState() => _EditEntryScreenState();
@@ -40,11 +57,13 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
   late final TextEditingController _currentEpisode;
   late final TextEditingController _notes;
   late MediaStatus _status;
+  late MediaVisibility _visibility;
   double? _ratingValue;
   String? _imagePath;
   DateTime? _startedAt;
   DateTime? _completedAt;
   bool _saving = false;
+  bool _loadingIsbn = false;
   bool _searching = false;
   bool _catalogSearchCompleted = false;
   String? _catalogSearchError;
@@ -53,6 +72,9 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
   int _catalogSearchGeneration = 0;
 
   MediaEntry? get _entry => widget.entry;
+
+  /// An entry pre-filled from the catalog has no id yet: it is still new.
+  bool get _isNew => _entry?.id == null;
 
   @override
   void initState() {
@@ -96,6 +118,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
     _ratingValue = entry?.rating;
     _notes = TextEditingController(text: entry?.notes ?? '');
     _status = entry?.status ?? statusesFor(widget.type).first;
+    _visibility = entry?.visibility ?? MediaVisibility.private;
     _imagePath = entry?.imagePath;
     _startedAt = entry?.startedAt;
     _completedAt = entry?.completedAt;
@@ -133,6 +156,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
     if (value == null || value.trim().isEmpty) return null;
     final parsed = int.tryParse(value.trim());
     if (parsed == null) return 'Enter a valid number';
+    if (parsed < 0) return 'Negative values are not allowed';
     if (min != null && parsed < min) return 'Must be at least $min';
     if (max != null && parsed > max) return 'Must be $max or less';
     return null;
@@ -163,12 +187,45 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
     }
   }
 
-  Future<DateTime?> _chooseDate(DateTime? current) async => showDatePicker(
-    context: context,
-    initialDate: current ?? DateTime.now(),
-    firstDate: DateTime(1900),
-    lastDate: DateTime.now().add(const Duration(days: 3660)),
-  );
+  Future<void> _scanIsbn() async {
+    final isbn = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => const BarcodeScannerScreen()),
+    );
+    if (isbn == null || !mounted) return;
+    setState(() {
+      _loadingIsbn = true;
+      _catalogSearchError = null;
+    });
+    try {
+      final result = await ref
+          .read(mediaCatalogProvider)
+          .searchBookByIsbn(isbn);
+      if (!mounted) return;
+      _applyCatalogResult(result);
+      setState(() => _catalogSearchCompleted = false);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _catalogSearchError = catalogErrorMessage(error));
+      }
+    } finally {
+      if (mounted) setState(() => _loadingIsbn = false);
+    }
+  }
+
+  Future<DateTime?> _chooseDate(DateTime? current) async {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final initial = current == null || current.isAfter(today)
+        ? today
+        : current.isBefore(EditEntryScreen.firstAllowedDate)
+        ? EditEntryScreen.firstAllowedDate
+        : current;
+    return showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: EditEntryScreen.firstAllowedDate,
+      lastDate: today,
+    );
+  }
 
   Future<void> _pickStartedDate() async {
     final selected = await _chooseDate(_startedAt);
@@ -199,7 +256,10 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
 
   Future<void> _searchCatalog(String query, int generation) async {
     if (!mounted || generation != _catalogSearchGeneration) return;
-    setState(() => _searching = true);
+    setState(() {
+      _searching = true;
+      _catalogSearchError = null;
+    });
     try {
       final results = await ref
           .read(mediaCatalogProvider)
@@ -212,7 +272,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
     } catch (error) {
       if (!mounted || generation != _catalogSearchGeneration) return;
       setState(() {
-        _catalogSearchError = 'Could not search the catalog: $error';
+        _catalogSearchError = catalogErrorMessage(error);
         _catalogSearchCompleted = true;
       });
     } finally {
@@ -220,6 +280,13 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
         setState(() => _searching = false);
       }
     }
+  }
+
+  void _retryCatalogSearch() {
+    _catalogSearchDebounce?.cancel();
+    final query = _title.text.trim();
+    if (query.length < 2) return;
+    _searchCatalog(query, ++_catalogSearchGeneration);
   }
 
   Future<void> _selectCatalogResult(MediaSearchResult result) async {
@@ -232,6 +299,34 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
       _searching = false;
     });
     _applyCatalogResult(result);
+
+    if (widget.type == MediaType.movie && result.externalId != null) {
+      try {
+        final details = await ref
+            .read(mediaCatalogProvider)
+            .loadMovieDetails(result);
+        if (!mounted || generation != _catalogSearchGeneration) return;
+        setState(() {
+          _creator.text = details.creator;
+          _genre.text = details.genre;
+          _year.text = details.releaseYear?.toString() ?? '';
+          _imageUrl.text = details.imageUrl;
+          _duration.text = _countText(details.durationMinutes);
+          _synopsis.text = details.synopsis;
+        });
+      } catch (error) {
+        if (mounted && generation == _catalogSearchGeneration) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Movie details were filled, but director and runtime could not be loaded. ${catalogErrorMessage(error)}',
+              ),
+            ),
+          );
+        }
+      }
+      return;
+    }
 
     if (widget.type != MediaType.series || result.externalId == null) return;
     try {
@@ -248,7 +343,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Series details were filled, but episode counts could not be loaded: $error',
+              'Series details were filled, but episode counts could not be loaded. ${catalogErrorMessage(error)}',
             ),
           ),
         );
@@ -309,6 +404,35 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
 
   void _save() {
     if (!_formKey.currentState!.validate()) return;
+
+    final dateProblem =
+        EditEntryScreen.dateError(_startedAt, 'Started') ??
+        EditEntryScreen.dateError(_completedAt, 'Finished');
+    if (dateProblem != null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(dateProblem)));
+      return;
+    }
+
+    if (_startedAt != null &&
+        _completedAt != null &&
+        _completedAt!.isBefore(_startedAt!)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Finished date cannot be before started date'),
+        ),
+      );
+      return;
+    }
+
+    if (_ratingValue != null &&
+        (_ratingValue! < 0 || _ratingValue! > 5 || _ratingValue!.isNaN)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Rating must be between 0 and 5')),
+      );
+      return;
+    }
+
     setState(() => _saving = true);
     final now = DateTime.now();
     final started =
@@ -321,8 +445,20 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
             ? now
             : null);
     final completed = _status == MediaStatus.completed
-        ? (_completedAt ?? now)
+        ? (_completedAt ??
+              (started != null && started.isAfter(now) ? started : now))
         : _completedAt;
+
+    if (started != null && completed != null && completed.isBefore(started)) {
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Finished date cannot be before started date'),
+        ),
+      );
+      return;
+    }
+
     final entry = MediaEntry(
       id: _entry?.id,
       type: widget.type,
@@ -347,6 +483,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
       status: _status,
       rating: _ratingValue,
       notes: _notes.text.trim(),
+      visibility: _visibility,
       startedAt: started,
       completedAt: completed,
       createdAt: _entry?.createdAt ?? now,
@@ -355,7 +492,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
 
     final messenger = ScaffoldMessenger.of(context);
     final saveFuture = ref.read(mediaEntriesProvider.notifier).save(entry);
-    final successMessage = _entry == null
+    final successMessage = _isNew
         ? '${widget.type.label} added to your shelf'
         : 'Changes saved';
     context.pop();
@@ -385,7 +522,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
   Widget build(BuildContext context) {
     final isBook = widget.type == MediaType.book;
     final isMovie = widget.type == MediaType.movie;
-    final title = _entry == null
+    final title = _isNew
         ? 'Add ${widget.type.label.toLowerCase()}'
         : 'Edit ${widget.type.label.toLowerCase()}';
     return Scaffold(
@@ -400,292 +537,585 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
       body: SafeArea(
         child: Form(
           key: _formKey,
-          child: ListView(
+          // A Column (not a ListView) keeps each field's state when the
+          // catalog suggestions/error card above it appear or disappear;
+          // ListView matches children by index and would rebuild them,
+          // silently dropping their validation errors.
+          child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-            children: [
-              _sectionLabel(context, 'The basics'),
-              const SizedBox(height: 12),
-              _field(
-                _title,
-                'Title',
-                required: true,
-                textCapitalization: TextCapitalization.words,
-                onChanged: _entry == null ? _onTitleChanged : null,
-              ),
-              if (_entry == null) ...[
-                if (_searching)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 12),
-                    child: LinearProgressIndicator(),
-                  ),
-                if (_catalogResults.isNotEmpty) _catalogSuggestions(context),
-                if (_catalogSearchError case final error?)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text(
-                      error,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                  ),
-                if (_catalogSearchCompleted &&
-                    !_searching &&
-                    _catalogResults.isEmpty &&
-                    _catalogSearchError == null)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 8),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text('No matching titles found.'),
-                    ),
-                  ),
-              ],
-              const SizedBox(height: 12),
-              _field(_creator, isBook ? 'Author' : 'Director / creator'),
-              const SizedBox(height: 12),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: _field(_genre, 'Genre')),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _field(
-                      _year,
-                      'Release year',
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      validator: (value) => _optionalNumber(
-                        value,
-                        min: 1800,
-                        max: DateTime.now().year + 10,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 22),
-              _sectionLabel(context, 'Cover or poster'),
-              const SizedBox(height: 12),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  MediaCover(
-                    type: widget.type,
-                    imagePath: _imagePath,
-                    imageUrl: _imageUrl.text,
-                    width: 76,
-                    height: 100,
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      children: [
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            onPressed: _pickCover,
-                            icon: const Icon(Icons.photo_library_outlined),
-                            label: const Text('Choose from photos'),
-                          ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _sectionLabel(context, 'The basics'),
+                const SizedBox(height: 12),
+                if (isBook)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: _field(
+                          _title,
+                          'Title',
+                          required: true,
+                          textCapitalization: TextCapitalization.words,
+                          validator: (value) {
+                            if (value == null || value.trim().isEmpty) {
+                              return 'Please enter a title';
+                            }
+                            if (value.trim().length > 250) {
+                              return 'Title must be 250 characters or less';
+                            }
+                            return null;
+                          },
+                          onChanged: _entry == null ? _onTitleChanged : null,
                         ),
-                        const SizedBox(height: 8),
-                        _field(
-                          _imageUrl,
-                          'Or paste an image URL',
-                          keyboardType: TextInputType.url,
-                          onChanged: (_) => setState(() {}),
+                      ),
+                      if (_entry == null) ...[
+                        const SizedBox(width: 8),
+                        IconButton.filledTonal(
+                          tooltip: 'Scan ISBN barcode',
+                          onPressed: _loadingIsbn ? null : _scanIsbn,
+                          icon: _loadingIsbn
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.qr_code_scanner_rounded),
                         ),
                       ],
-                    ),
+                    ],
+                  )
+                else
+                  _field(
+                    _title,
+                    'Title',
+                    required: true,
+                    textCapitalization: TextCapitalization.words,
+                    validator: (value) {
+                      if (value == null || value.trim().isEmpty) {
+                        return 'Please enter a title';
+                      }
+                      if (value.trim().length > 250) {
+                        return 'Title must be 250 characters or less';
+                      }
+                      return null;
+                    },
+                    onChanged: _entry == null ? _onTitleChanged : null,
                   ),
+                if (_entry == null) ...[
+                  if (_searching)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 12),
+                      child: LinearProgressIndicator(),
+                    ),
+                  if (_catalogResults.isNotEmpty) _catalogSuggestions(context),
+                  if (_catalogSearchError case final error?)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Card(
+                        color: Theme.of(context).colorScheme.errorContainer
+                            .withValues(alpha: 0.35),
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          side: BorderSide(
+                            color: Theme.of(context).colorScheme.error
+                                .withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.wifi_off_rounded,
+                                size: 20,
+                                color: Theme.of(context).colorScheme.error,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  error,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onErrorContainer,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              TextButton(
+                                onPressed: _retryCatalogSearch,
+                                child: const Text('Retry'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (_catalogSearchCompleted &&
+                      !_searching &&
+                      _catalogResults.isEmpty &&
+                      _catalogSearchError == null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Card(
+                        elevation: 0,
+                        color: Theme.of(context)
+                            .colorScheme
+                            .surfaceContainerHighest
+                            .withValues(alpha: 0.5),
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(Icons.search_off_rounded, size: 20),
+                              SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'No matching titles found in catalog. You can still enter details manually.',
+                                  style: TextStyle(fontSize: 13),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
-              ),
-              const SizedBox(height: 22),
-              _sectionLabel(context, 'Your tracking'),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<MediaStatus>(
-                initialValue: _status,
-                decoration: const InputDecoration(labelText: 'Status'),
-                items: statusesFor(widget.type)
-                    .map(
-                      (status) => DropdownMenuItem(
-                        value: status,
-                        child: Text(status.label),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (status) {
-                  if (status != null) setState(() => _status = status);
-                },
-              ),
-              const SizedBox(height: 12),
-              if (isBook) ...[
-                Row(
-                  children: [
-                    Expanded(
-                      child: _field(
-                        _totalPages,
-                        'Total pages',
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                        ],
-                        validator: (value) => _optionalNumber(value, min: 1),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _field(
-                        _pagesRead,
-                        'Pages read',
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                        ],
-                        validator: (value) {
-                          final error = _optionalNumber(value, min: 0);
-                          if (error != null) return error;
-                          final read = int.tryParse(value ?? '') ?? 0;
-                          final total = int.tryParse(_totalPages.text) ?? 0;
-                          return total > 0 && read > total
-                              ? 'Cannot exceed total pages'
-                              : null;
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ] else if (isMovie) ...[
+                const SizedBox(height: 12),
                 _field(
-                  _duration,
-                  'Duration in minutes',
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  validator: (value) => _optionalNumber(value, min: 1),
-                ),
-              ] else ...[
-                Row(
-                  children: [
-                    Expanded(
-                      child: _field(
-                        _seasons,
-                        'Total seasons',
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                        ],
-                        validator: (value) => _optionalNumber(value, min: 1),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _field(
-                        _episodes,
-                        'Total episodes',
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                        ],
-                        validator: (value) => _optionalNumber(value, min: 1),
-                      ),
-                    ),
-                  ],
+                  _creator,
+                  isBook ? 'Author' : 'Director / creator',
+                  validator: (value) {
+                    if (value != null && value.trim().length > 250) {
+                      return 'Name must be 250 characters or less';
+                    }
+                    return null;
+                  },
                 ),
                 const SizedBox(height: 12),
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
                       child: _field(
-                        _currentSeason,
-                        'Current season',
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                        ],
-                        validator: (value) => _optionalNumber(value, min: 1),
+                        _genre,
+                        'Genre',
+                        validator: (value) {
+                          if (value != null && value.trim().length > 100) {
+                            return 'Genre must be 100 characters or less';
+                          }
+                          return null;
+                        },
                       ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: _field(
-                        _currentEpisode,
-                        'Episode watched',
+                        _year,
+                        'Release year',
                         keyboardType: TextInputType.number,
                         inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
+                          FilteringTextInputFormatter.allow(RegExp(r'[-\d]')),
                         ],
-                        validator: (value) {
-                          final error = _optionalNumber(value, min: 0);
-                          if (error != null) return error;
-                          final watched = int.tryParse(value ?? '') ?? 0;
-                          final total = int.tryParse(_episodes.text) ?? 0;
-                          return total > 0 && watched > total
-                              ? 'Cannot exceed total episodes'
-                              : null;
-                        },
+                        validator: (value) => _optionalNumber(
+                          value,
+                          min: 1800,
+                          max: DateTime.now().year + 10,
+                        ),
                       ),
                     ),
                   ],
                 ),
-              ],
-              const SizedBox(height: 12),
-              Text(
-                'Your rating',
-                style: Theme.of(context).textTheme.labelLarge,
-              ),
-              const SizedBox(height: 4),
-              RatingStars(
-                rating: _ratingValue,
-                iconSize: 28,
-                showValue: true,
-                onChanged: (rating) => setState(() => _ratingValue = rating),
-              ),
-              const SizedBox(height: 22),
-              _sectionLabel(context, 'Dates & notes'),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: _dateButton('Started', _startedAt, _pickStartedDate),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _dateButton(
-                      'Finished',
-                      _completedAt,
-                      _pickCompletedDate,
+                const SizedBox(height: 22),
+                _sectionLabel(context, 'Cover or poster'),
+                const SizedBox(height: 12),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    MediaCover(
+                      type: widget.type,
+                      imagePath: _imagePath,
+                      imageUrl: _imageUrl.text,
+                      width: 76,
+                      height: 100,
                     ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        children: [
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton.icon(
+                              onPressed: _pickCover,
+                              icon: const Icon(Icons.photo_library_outlined),
+                              label: const Text('Choose from photos'),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          _field(
+                            _imageUrl,
+                            'Or paste an image URL',
+                            keyboardType: TextInputType.url,
+                            validator: (value) {
+                              if (value == null || value.trim().isEmpty) {
+                                return null;
+                              }
+                              final uri = Uri.tryParse(value.trim());
+                              if (uri == null ||
+                                  !uri.hasScheme ||
+                                  (uri.scheme != 'http' &&
+                                      uri.scheme != 'https')) {
+                                return 'Enter a valid URL (http or https)';
+                              }
+                              return null;
+                            },
+                            onChanged: (_) => setState(() {}),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 22),
+                _sectionLabel(context, 'Your tracking'),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<MediaVisibility>(
+                  initialValue: _visibility,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Visibility'),
+                  items: const [
+                    DropdownMenuItem(
+                      value: MediaVisibility.private,
+                      child: Text(
+                        'Private — only you',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    DropdownMenuItem(
+                      value: MediaVisibility.public,
+                      child: Text(
+                        'Public — share basic details',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                  onChanged: (visibility) {
+                    if (visibility != null) {
+                      setState(() => _visibility = visibility);
+                    }
+                  },
+                ),
+                if (_visibility == MediaVisibility.public) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Notes, rating, and reading progress stay private.',
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
-              ),
-              const SizedBox(height: 12),
-              _field(
-                _synopsis,
-                'Synopsis',
-                maxLines: 3,
-                textCapitalization: TextCapitalization.sentences,
-              ),
-              const SizedBox(height: 12),
-              _field(
-                _notes,
-                'Personal notes',
-                maxLines: 4,
-                textCapitalization: TextCapitalization.sentences,
-              ),
-              const SizedBox(height: 24),
-              FilledButton.icon(
-                onPressed: _saving ? null : _save,
-                icon: _saving
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<MediaStatus>(
+                  initialValue: _status,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Status'),
+                  items: statusesFor(widget.type)
+                      .map(
+                        (status) => DropdownMenuItem(
+                          value: status,
+                          child: Text(
+                            status.label,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                       )
-                    : const Icon(Icons.check_rounded),
-                label: Text(_saving ? 'Saving…' : 'Save to shelf'),
-              ),
-            ],
+                      .toList(),
+                  onChanged: (status) {
+                    if (status != null) setState(() => _status = status);
+                  },
+                ),
+                const SizedBox(height: 12),
+                if (isBook) ...[
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: _field(
+                          _totalPages,
+                          'Total pages',
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(RegExp(r'[-\d]')),
+                          ],
+                          validator: (value) {
+                            final error = _optionalNumber(
+                              value,
+                              min: 1,
+                              max: 99999,
+                            );
+                            if (error != null) return error;
+                            if (value != null && value.trim().isNotEmpty) {
+                              final total = int.tryParse(value.trim()) ?? 0;
+                              final read =
+                                  int.tryParse(_pagesRead.text.trim()) ?? 0;
+                              if (read > 0 && total < read) {
+                                return 'Total cannot be less than pages read';
+                              }
+                            }
+                            return null;
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _field(
+                          _pagesRead,
+                          'Pages read',
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(RegExp(r'[-\d]')),
+                          ],
+                          validator: (value) {
+                            final error = _optionalNumber(
+                              value,
+                              min: 0,
+                              max: 99999,
+                            );
+                            if (error != null) return error;
+                            final read = int.tryParse(value?.trim() ?? '') ?? 0;
+                            final total =
+                                int.tryParse(_totalPages.text.trim()) ?? 0;
+                            return total > 0 && read > total
+                                ? 'Cannot exceed total pages'
+                                : null;
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ] else if (isMovie) ...[
+                  _field(
+                    _duration,
+                    'Duration in minutes',
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(RegExp(r'[-\d]')),
+                    ],
+                    validator: (value) =>
+                        _optionalNumber(value, min: 1, max: 5000),
+                  ),
+                ] else ...[
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: _field(
+                          _seasons,
+                          'Total seasons',
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(RegExp(r'[-\d]')),
+                          ],
+                          validator: (value) {
+                            final error = _optionalNumber(
+                              value,
+                              min: 1,
+                              max: 500,
+                            );
+                            if (error != null) return error;
+                            if (value != null && value.trim().isNotEmpty) {
+                              final total = int.tryParse(value.trim()) ?? 0;
+                              final current =
+                                  int.tryParse(_currentSeason.text.trim()) ?? 1;
+                              if (total > 0 && current > total) {
+                                return 'Total seasons cannot be less than current season';
+                              }
+                            }
+                            return null;
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _field(
+                          _episodes,
+                          'Total episodes',
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(RegExp(r'[-\d]')),
+                          ],
+                          validator: (value) {
+                            final error = _optionalNumber(
+                              value,
+                              min: 1,
+                              max: 100000,
+                            );
+                            if (error != null) return error;
+                            if (value != null && value.trim().isNotEmpty) {
+                              final total = int.tryParse(value.trim()) ?? 0;
+                              final watched =
+                                  int.tryParse(_currentEpisode.text.trim()) ??
+                                  0;
+                              if (total > 0 && watched > total) {
+                                return 'Total episodes cannot be less than watched episodes';
+                              }
+                            }
+                            return null;
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: _field(
+                          _currentSeason,
+                          'Current season',
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(RegExp(r'[-\d]')),
+                          ],
+                          validator: (value) {
+                            final error = _optionalNumber(
+                              value,
+                              min: 1,
+                              max: 500,
+                            );
+                            if (error != null) return error;
+                            final current =
+                                int.tryParse(value?.trim() ?? '') ?? 1;
+                            final total =
+                                int.tryParse(_seasons.text.trim()) ?? 0;
+                            return total > 0 && current > total
+                                ? 'Cannot exceed total seasons'
+                                : null;
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _field(
+                          _currentEpisode,
+                          'Episode watched',
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(RegExp(r'[-\d]')),
+                          ],
+                          validator: (value) {
+                            final error = _optionalNumber(
+                              value,
+                              min: 0,
+                              max: 100000,
+                            );
+                            if (error != null) return error;
+                            final watched =
+                                int.tryParse(value?.trim() ?? '') ?? 0;
+                            final total =
+                                int.tryParse(_episodes.text.trim()) ?? 0;
+                            return total > 0 && watched > total
+                                ? 'Cannot exceed total episodes'
+                                : null;
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Text(
+                  'Your rating',
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+                const SizedBox(height: 4),
+                RatingStars(
+                  rating: _ratingValue,
+                  iconSize: 28,
+                  showValue: true,
+                  onChanged: (rating) => setState(() => _ratingValue = rating),
+                ),
+                const SizedBox(height: 22),
+                _sectionLabel(context, 'Dates & notes'),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _dateButton(
+                        'Started',
+                        _startedAt,
+                        _pickStartedDate,
+                        onClear: _startedAt == null
+                            ? null
+                            : () => setState(() => _startedAt = null),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _dateButton(
+                        'Finished',
+                        _completedAt,
+                        _pickCompletedDate,
+                        onClear: _completedAt == null
+                            ? null
+                            : () => setState(() => _completedAt = null),
+                      ),
+                    ),
+                  ],
+                ),
+                if (_startedAt != null &&
+                    _completedAt != null &&
+                    _completedAt!.isBefore(_startedAt!))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      'Finished date cannot be before started date',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                _field(
+                  _synopsis,
+                  'Synopsis',
+                  maxLines: 3,
+                  textCapitalization: TextCapitalization.sentences,
+                ),
+                const SizedBox(height: 12),
+                _field(
+                  _notes,
+                  'Personal notes',
+                  maxLines: 4,
+                  textCapitalization: TextCapitalization.sentences,
+                ),
+                const SizedBox(height: 24),
+                FilledButton.icon(
+                  onPressed: _saving ? null : _save,
+                  icon: _saving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.check_rounded),
+                  label: Text(_saving ? 'Saving…' : 'Save to shelf'),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -732,16 +1162,35 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
     ),
   );
 
-  Widget _dateButton(String label, DateTime? date, VoidCallback onPressed) =>
-      OutlinedButton.icon(
-        onPressed: onPressed,
-        icon: const Icon(Icons.calendar_month_rounded, size: 18),
-        label: Text(
-          date == null
-              ? label
-              : '$label · ${date.day}/${date.month}/${date.year}',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+  Widget _dateButton(
+    String label,
+    DateTime? date,
+    VoidCallback onPressed, {
+    VoidCallback? onClear,
+  }) => Row(
+    children: [
+      Expanded(
+        child: OutlinedButton.icon(
+          onPressed: onPressed,
+          icon: const Icon(Icons.calendar_month_rounded, size: 18),
+          label: Text(
+            date == null
+                ? label
+                : '$label · ${date.day}/${date.month}/${date.year}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
-      );
+      ),
+      if (date != null && onClear != null) ...[
+        const SizedBox(width: 4),
+        IconButton(
+          visualDensity: VisualDensity.compact,
+          tooltip: 'Clear $label date',
+          onPressed: onClear,
+          icon: const Icon(Icons.close_rounded, size: 18),
+        ),
+      ],
+    ],
+  );
 }

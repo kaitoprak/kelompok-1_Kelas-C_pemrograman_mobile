@@ -12,6 +12,7 @@ import 'features/profile_screen.dart';
 import 'features/search_screen.dart';
 import 'features/shell/app_shell.dart';
 import 'features/auth_screen.dart';
+import 'features/social/user_profile_screen.dart';
 import 'providers/app_providers.dart';
 
 final _router = GoRouter(
@@ -78,7 +79,34 @@ final _router = GoRouter(
       builder: (context, state) =>
           EntryDetailScreen(id: state.pathParameters['id']!),
     ),
-    GoRoute(path: '/search', builder: (context, state) => const SearchScreen()),
+    GoRoute(
+      path: '/search',
+      builder: (context, state) => SearchScreen(
+        initialScope: SearchScope.values
+            .asNameMap()[state.uri.queryParameters['scope']],
+      ),
+    ),
+    GoRoute(
+      path: '/user/:uid',
+      builder: (context, state) =>
+          UserProfileScreen(uid: state.pathParameters['uid']!),
+      routes: [
+        GoRoute(
+          path: 'followers',
+          builder: (context, state) => FollowListScreen(
+            uid: state.pathParameters['uid']!,
+            kind: FollowListKind.followers,
+          ),
+        ),
+        GoRoute(
+          path: 'following',
+          builder: (context, state) => FollowListScreen(
+            uid: state.pathParameters['uid']!,
+            kind: FollowListKind.following,
+          ),
+        ),
+      ],
+    ),
   ],
 );
 

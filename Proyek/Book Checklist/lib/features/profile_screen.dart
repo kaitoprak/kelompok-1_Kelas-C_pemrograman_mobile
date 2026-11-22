@@ -1,14 +1,16 @@
 import 'dart:convert';
 
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../core/theme/app_theme.dart';
+import '../core/utils/share_content.dart';
 import '../core/widgets/shelf_widgets.dart';
 import '../domain/media_entry.dart';
 import '../providers/app_providers.dart';
+import 'social/social_widgets.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
@@ -19,6 +21,8 @@ class ProfileScreen extends ConsumerWidget {
     final name = ref.watch(profileNameProvider).asData?.value ?? 'Reader';
     final themeMode =
         ref.watch(themeModeProvider).asData?.value ?? ThemeMode.dark;
+    final reminderTime = ref.watch(dailyReminderProvider).asData?.value;
+    final reminderLoading = ref.watch(dailyReminderProvider).isLoading;
     return Scaffold(
       appBar: AppBar(title: const Text('Profile')),
       body: SafeArea(
@@ -236,6 +240,41 @@ class ProfileScreen extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 28),
+                const ProfileSocialSection(),
+                const SizedBox(height: 28),
+                const SectionHeading('Daily reminder'),
+                const SizedBox(height: 10),
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.notifications_active_outlined),
+                    title: const Text('Reading and watching reminder'),
+                    subtitle: Text(
+                      reminderTime == null
+                          ? 'Off'
+                          : 'Every day at $reminderTime',
+                    ),
+                    trailing: reminderLoading
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Switch(
+                            value: reminderTime != null,
+                            onChanged: (enabled) => enabled
+                                ? _chooseReminderTime(
+                                    context,
+                                    ref,
+                                    reminderTime,
+                                  )
+                                : _disableReminder(context, ref),
+                          ),
+                    onTap: reminderLoading
+                        ? null
+                        : () => _chooseReminderTime(context, ref, reminderTime),
+                  ),
+                ),
+                const SizedBox(height: 28),
                 const SectionHeading('Your data'),
                 const SizedBox(height: 10),
                 Card(
@@ -250,14 +289,48 @@ class ProfileScreen extends ConsumerWidget {
                         onTap: () => _export(context, items),
                       ),
                       const Divider(height: 1, indent: 56),
+                      ListTile(
+                        leading: const Icon(Icons.share_outlined),
+                        title: const Text('Share shelf summary'),
+                        subtitle: const Text(
+                          'Share item totals, not your data',
+                        ),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () => _shareSummary(context, items),
+                      ),
+                      const Divider(height: 1, indent: 56),
                       const ListTile(
-                        leading: Icon(Icons.offline_pin_outlined),
-                        title: Text('Stored on this device'),
+                        leading: Icon(Icons.cloud_done_outlined),
+                        title: Text('Synced to your account'),
                         subtitle: Text(
-                          'Your library works without an internet connection',
+                          'Saved in the cloud; changes made offline sync later',
                         ),
                       ),
                     ],
+                  ),
+                ),
+                const SizedBox(height: 28),
+                const SectionHeading('About'),
+                const SizedBox(height: 10),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SvgPicture.asset(
+                          'assets/tmdb_logo.svg',
+                          width: 120,
+                          height: 24,
+                          semanticsLabel: 'TMDB',
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'This product uses the TMDB API but is not endorsed or certified by TMDB.',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -269,7 +342,7 @@ class ProfileScreen extends ConsumerWidget {
                     onTap: () async {
                       try {
                         await ref.read(authRepositoryProvider).signOut();
-                      } on FirebaseException catch (error) {
+                      } catch (error) {
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
@@ -363,6 +436,63 @@ class ProfileScreen extends ConsumerWidget {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Backup could not be created: $error')),
+        );
+      }
+    }
+  }
+
+  static Future<void> _shareSummary(
+    BuildContext context,
+    List<MediaEntry> items,
+  ) async {
+    try {
+      await SharePlus.instance.share(
+        ShareParams(text: shelfSummaryShareText(items)),
+      );
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not share shelf summary: $error')),
+        );
+      }
+    }
+  }
+
+  static Future<void> _chooseReminderTime(
+    BuildContext context,
+    WidgetRef ref,
+    String? current,
+  ) async {
+    final parts = current?.split(':');
+    final initialTime = parts == null
+        ? const TimeOfDay(hour: 20, minute: 0)
+        : TimeOfDay(hour: int.parse(parts[0]), minute: int.parse(parts[1]));
+    final selected = await showTimePicker(
+      context: context,
+      initialTime: initialTime,
+    );
+    if (selected == null || !context.mounted) return;
+    try {
+      await ref.read(dailyReminderProvider.notifier).set(selected);
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not schedule reminder: $error')),
+        );
+      }
+    }
+  }
+
+  static Future<void> _disableReminder(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    try {
+      await ref.read(dailyReminderProvider.notifier).disable();
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not disable reminder: $error')),
         );
       }
     }
