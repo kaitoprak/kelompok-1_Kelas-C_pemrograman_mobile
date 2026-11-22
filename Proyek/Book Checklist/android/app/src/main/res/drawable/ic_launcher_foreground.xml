@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MyShelf logo (concept A): generated from assets/logo/myshelf_mark.svg -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#B9D8C4" android:pathData="M32.40,71.28 H75.60 A2.16,2.16 0 0 1 77.76,73.44 V73.44 A2.16,2.16 0 0 1 75.60,75.60 H32.40 A2.16,2.16 0 0 1 30.24,73.44 V73.44 A2.16,2.16 0 0 1 32.40,71.28 Z" />
+    <path android:fillColor="#E2B36F" android:pathData="M37.44,40.32 H42.48 A2.16,2.16 0 0 1 44.64,42.48 V69.12 A2.16,2.16 0 0 1 42.48,71.28 H37.44 A2.16,2.16 0 0 1 35.28,69.12 V42.48 A2.16,2.16 0 0 1 37.44,40.32 Z" />
+    <path android:fillColor="#111315" android:fillAlpha="0.22" android:pathData="M35.28,46.08 H44.64 L44.64,46.08 V48.24 L44.64,48.24 H35.28 L35.28,48.24 V46.08 L35.28,46.08 Z" />
+    <path android:fillColor="#C4B7F0" android:pathData="M49.68,33.12 H54.72 A2.16,2.16 0 0 1 56.88,35.28 V69.12 A2.16,2.16 0 0 1 54.72,71.28 H49.68 A2.16,2.16 0 0 1 47.52,69.12 V35.28 A2.16,2.16 0 0 1 49.68,33.12 Z" />
+    <path android:fillColor="#111315" android:fillAlpha="0.22" android:pathData="M47.52,38.88 H56.88 L56.88,38.88 V41.04 L56.88,41.04 H47.52 L47.52,41.04 V38.88 L47.52,38.88 Z" />
+    <group android:rotation="14" android:pivotX="69.12" android:pivotY="71.28">
+      <path android:fillColor="#82C7BE" android:pathData="M61.92,42.48 H66.96 A2.16,2.16 0 0 1 69.12,44.64 V69.12 A2.16,2.16 0 0 1 66.96,71.28 H61.92 A2.16,2.16 0 0 1 59.76,69.12 V44.64 A2.16,2.16 0 0 1 61.92,42.48 Z" />
+      <path android:fillColor="#111315" android:fillAlpha="0.22" android:pathData="M59.76,48.24 H69.12 L69.12,48.24 V50.40 L69.12,50.40 H59.76 L59.76,50.40 V48.24 L59.76,48.24 Z" />
+    </group>
+</vector>
