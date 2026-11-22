@@ -17,6 +17,71 @@ service cloud.firestore {
       }
     }
 
+    // ---- Social: profiles, unique usernames, follows -----------------------
+    // Must match usernameError() in lib/domain/social_models.dart.
+    function validUsername(value) {
+      return value is string && value.matches('^[a-z0-9_]{3,20}$');
+    }
+
+    function usernameDoc(username) {
+      return /databases/$(database)/documents/usernames/$(username);
+    }
+
+    function profileDoc(userId) {
+      return /databases/$(database)/documents/profiles/$(userId);
+    }
+
+    // profiles/{uid}: readable by any signed-in user, written only by the
+    // owner, and only together with a matching usernames/{username} claim.
+    match /profiles/{userId} {
+      allow read: if signedIn();
+      allow create, update: if isOwner(userId) &&
+        request.resource.data.keys().hasOnly(
+          ['uid', 'username', 'displayName', 'updatedAt']) &&
+        request.resource.data.uid == userId &&
+        validUsername(request.resource.data.username) &&
+        request.resource.data.displayName is string &&
+        request.resource.data.displayName.size() <= 40 &&
+        request.resource.data.updatedAt == request.time &&
+        getAfter(usernameDoc(request.resource.data.username)).data.uid == userId;
+      allow delete: if false;
+    }
+
+    // usernames/{username}: one document per taken name. Creating one that
+    // exists is an update, which is denied, so names stay unique.
+    match /usernames/{username} {
+      allow read: if signedIn();
+      allow create: if signedIn() &&
+        validUsername(username) &&
+        request.resource.data.keys().hasOnly(['uid']) &&
+        request.resource.data.uid == request.auth.uid &&
+        getAfter(profileDoc(request.auth.uid)).data.username == username;
+      // Released only when the owner switches to another name.
+      allow delete: if signedIn() &&
+        resource.data.uid == request.auth.uid &&
+        getAfter(profileDoc(request.auth.uid)).data.username != username;
+      allow update: if false;
+    }
+
+    // follows/{followerId_followeeId}: anyone signed in can read; you can
+    // only follow / unfollow as yourself, and only people with a profile.
+    match /follows/{followId} {
+      allow read: if signedIn();
+      allow create: if signedIn() &&
+        request.resource.data.keys().hasOnly(
+          ['followerId', 'followeeId', 'createdAt']) &&
+        request.resource.data.followerId == request.auth.uid &&
+        request.resource.data.followeeId is string &&
+        request.resource.data.followeeId != request.auth.uid &&
+        followId == request.auth.uid + '_' + request.resource.data.followeeId &&
+        request.resource.data.createdAt == request.time &&
+        exists(profileDoc(request.resource.data.followeeId));
+      allow update: if false;
+      allow delete: if signedIn() &&
+        followId.matches('^' + request.auth.uid + '_.+$') &&
+        (resource == null || resource.data.followerId == request.auth.uid);
+    }
+
     match /public_media/{entryKey} {
       allow read: if signedIn();
       allow create: if signedIn() &&

@@ -10,6 +10,7 @@ import '../core/utils/share_content.dart';
 import '../core/widgets/shelf_widgets.dart';
 import '../domain/media_entry.dart';
 import '../providers/app_providers.dart';
+import 'social/social_widgets.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
@@ -239,6 +240,8 @@ class ProfileScreen extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 28),
+                const ProfileSocialSection(),
+                const SizedBox(height: 28),
                 const SectionHeading('Daily reminder'),
                 const SizedBox(height: 10),
                 Card(
@@ -297,10 +300,10 @@ class ProfileScreen extends ConsumerWidget {
                       ),
                       const Divider(height: 1, indent: 56),
                       const ListTile(
-                        leading: Icon(Icons.offline_pin_outlined),
-                        title: Text('Stored on this device'),
+                        leading: Icon(Icons.cloud_done_outlined),
+                        title: Text('Synced to your account'),
                         subtitle: Text(
-                          'Your library works without an internet connection',
+                          'Saved in the cloud; changes made offline sync later',
                         ),
                       ),
                     ],

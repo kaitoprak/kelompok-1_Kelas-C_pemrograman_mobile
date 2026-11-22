@@ -8,12 +8,18 @@ import '../core/widgets/media_cover.dart';
 import '../core/widgets/shelf_widgets.dart';
 import '../data/media_catalog_service.dart';
 import '../domain/media_entry.dart';
+import '../domain/social_models.dart';
 import '../providers/app_providers.dart';
+import '../providers/social_providers.dart';
+import 'social/social_widgets.dart';
 
-enum SearchScope { shelf, catalog }
+enum SearchScope { shelf, catalog, people }
 
 class SearchScreen extends ConsumerStatefulWidget {
-  const SearchScreen({super.key});
+  const SearchScreen({super.key, this.initialScope});
+
+  /// Tab to open on (e.g. `/search?scope=people`); defaults to My shelf.
+  final SearchScope? initialScope;
 
   @override
   ConsumerState<SearchScreen> createState() => _SearchScreenState();
@@ -21,7 +27,7 @@ class SearchScreen extends ConsumerStatefulWidget {
 
 class _SearchScreenState extends ConsumerState<SearchScreen> {
   final _controller = TextEditingController();
-  SearchScope _scope = SearchScope.shelf;
+  late SearchScope _scope = widget.initialScope ?? SearchScope.shelf;
   MediaType? _type;
   MediaType _catalogType = MediaType.book;
   MediaStatus? _status;
@@ -39,9 +45,18 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   Timer? _catalogDebounce;
   int _catalogGeneration = 0;
 
+  // People search state (same lifecycle as the catalog search).
+  bool _peopleLoading = false;
+  bool _peopleSearched = false;
+  String? _peopleError;
+  List<UserProfile> _peopleResults = const [];
+  Timer? _peopleDebounce;
+  int _peopleGeneration = 0;
+
   @override
   void dispose() {
     _catalogDebounce?.cancel();
+    _peopleDebounce?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -50,6 +65,59 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     setState(() => _query = value.trim());
     if (_scope == SearchScope.catalog) {
       _triggerCatalogSearch();
+    } else if (_scope == SearchScope.people) {
+      _triggerPeopleSearch();
+    }
+  }
+
+  void _resetPeopleSearch() {
+    _peopleDebounce?.cancel();
+    _peopleGeneration++;
+    _peopleLoading = false;
+    _peopleSearched = false;
+    _peopleError = null;
+    _peopleResults = const [];
+  }
+
+  void _triggerPeopleSearch() {
+    setState(_resetPeopleSearch);
+    if (normalizeUsername(_query).isEmpty) return;
+    final generation = _peopleGeneration;
+    _peopleDebounce = Timer(const Duration(milliseconds: 350), () {
+      _performPeopleSearch(generation);
+    });
+  }
+
+  Future<void> _performPeopleSearch([int? generation]) async {
+    final query = normalizeUsername(_query);
+    if (query.isEmpty) return;
+    if (generation == null) {
+      _peopleDebounce?.cancel();
+      _peopleGeneration++;
+    }
+    final gen = generation ?? _peopleGeneration;
+    if (!mounted || gen != _peopleGeneration) return;
+    setState(() {
+      _peopleLoading = true;
+      _peopleError = null;
+    });
+    try {
+      final results = await ref
+          .read(socialRepositoryProvider)
+          .searchUsers(query);
+      if (!mounted || gen != _peopleGeneration) return;
+      setState(() {
+        _peopleResults = results;
+        _peopleLoading = false;
+        _peopleSearched = true;
+      });
+    } catch (_) {
+      if (!mounted || gen != _peopleGeneration) return;
+      setState(() {
+        _peopleError = 'Could not search for people. Please check your internet connection.';
+        _peopleLoading = false;
+        _peopleSearched = true;
+      });
     }
   }
 
@@ -148,12 +216,17 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     onSubmitted: (_) {
                       if (_scope == SearchScope.catalog) {
                         _performCatalogSearch();
+                      } else if (_scope == SearchScope.people) {
+                        _performPeopleSearch();
                       }
                     },
                     decoration: InputDecoration(
-                      hintText: _scope == SearchScope.shelf
-                          ? 'Title, author, genre, or note'
-                          : 'Search ${_catalogType.label.toLowerCase()} online…',
+                      hintText: switch (_scope) {
+                        SearchScope.shelf => 'Title, author, genre, or note',
+                        SearchScope.catalog =>
+                          'Search ${_catalogType.label.toLowerCase()} online…',
+                        SearchScope.people => 'Search people by username',
+                      },
                       prefixIcon: const Icon(Icons.search_rounded),
                       suffixIcon: _query.isEmpty
                           ? null
@@ -163,6 +236,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                 setState(() {
                                   _query = '';
                                   _resetCatalogSearch();
+                                  _resetPeopleSearch();
                                 });
                               },
                               tooltip: 'Clear search',
@@ -172,16 +246,20 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   ),
                   const SizedBox(height: 10),
                   SegmentedButton<SearchScope>(
+                    // Three segments: no icons, so the labels fit on phones.
+                    showSelectedIcon: false,
                     segments: const [
                       ButtonSegment(
                         value: SearchScope.shelf,
-                        icon: Icon(Icons.bookmark_rounded),
                         label: Text('My shelf'),
                       ),
                       ButtonSegment(
                         value: SearchScope.catalog,
-                        icon: Icon(Icons.public_rounded),
                         label: Text('Online catalog'),
+                      ),
+                      ButtonSegment(
+                        value: SearchScope.people,
+                        label: Text('People'),
                       ),
                     ],
                     selected: {_scope},
@@ -189,6 +267,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                       setState(() => _scope = selected.first);
                       if (_scope == SearchScope.catalog) {
                         _triggerCatalogSearch();
+                      } else if (_scope == SearchScope.people) {
+                        _triggerPeopleSearch();
                       }
                     },
                   ),
@@ -196,9 +276,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               ),
             ),
             Expanded(
-              child: _scope == SearchScope.shelf
-                  ? _buildShelfView(context, data)
-                  : _buildCatalogView(context),
+              child: switch (_scope) {
+                SearchScope.shelf => _buildShelfView(context, data),
+                SearchScope.catalog => _buildCatalogView(context),
+                SearchScope.people => _buildPeopleView(context),
+              },
             ),
           ],
         ),
@@ -428,6 +510,63 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           ],
         );
       },
+    );
+  }
+
+  Widget _buildPeopleView(BuildContext context) {
+    Widget message(Widget child) =>
+        ListView(padding: const EdgeInsets.all(24), children: [child]);
+
+    final query = normalizeUsername(_query);
+    if (query.isEmpty) {
+      return message(
+        const EmptyState(
+          title: 'Find people',
+          message:
+              'Search by username to follow friends and see what they share.',
+          icon: Icons.person_search_rounded,
+        ),
+      );
+    }
+    if (_peopleError case final error?) {
+      return message(
+        LoadingFailure(message: error, onRetry: () => _performPeopleSearch()),
+      );
+    }
+    if (!_peopleSearched) {
+      return Column(
+        children: [
+          if (_peopleLoading) const LinearProgressIndicator(),
+          Expanded(
+            child: message(
+              const EmptyState(
+                title: 'Searching people…',
+                message: 'Looking for matching usernames.',
+                icon: Icons.person_search_rounded,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+    if (_peopleResults.isEmpty) {
+      return message(
+        EmptyState(
+          title: 'No people found',
+          message: 'Nobody has a username starting with “$query”.',
+          icon: Icons.person_off_outlined,
+        ),
+      );
+    }
+    final me = ref.read(socialRepositoryProvider).currentUid;
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+      itemCount: _peopleResults.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      itemBuilder: (_, index) => UserTile(
+        profile: _peopleResults[index],
+        isMe: _peopleResults[index].uid == me,
+      ),
     );
   }
 

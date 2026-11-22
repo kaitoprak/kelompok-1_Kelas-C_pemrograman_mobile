@@ -6,6 +6,7 @@ import '../core/theme/app_theme.dart';
 import '../core/widgets/shelf_widgets.dart';
 import '../domain/media_entry.dart';
 import '../providers/app_providers.dart';
+import 'social/social_widgets.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -260,6 +261,7 @@ class HomeScreen extends ConsumerWidget {
                                 ),
                               ],
                             ),
+                            const FollowingFeedSection(),
                             const SizedBox(height: 28),
                             SectionHeading(
                               'In progress',

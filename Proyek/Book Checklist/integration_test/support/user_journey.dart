@@ -7,8 +7,8 @@
 //
 // It drives the real `MyShelfApp` (router, shell, screens) but swaps the
 // outside world for deterministic fakes: a signed-in user instead of Firebase
-// Auth, an in-memory shelf instead of Firestore, and a mocked HTTP client
-// instead of Open Library / TMDB / TVmaze. No accounts, network, or emulators
+// Auth, an in-memory shelf and social graph instead of Firestore, and a mocked
+// HTTP client instead of Open Library / TMDB / TVmaze. No accounts, network, or emulators
 // are needed, so the run is reproducible on any machine.
 
 import 'dart:convert';
@@ -23,6 +23,9 @@ import 'package:my_shelf/app.dart';
 import 'package:my_shelf/data/media_catalog_service.dart';
 import 'package:my_shelf/domain/media_entry.dart';
 import 'package:my_shelf/providers/app_providers.dart';
+import 'package:my_shelf/providers/social_providers.dart';
+
+import 'fake_social_repository.dart';
 
 /// A query the fake catalog treats as "the device is offline".
 const offlineQuery = 'Offline check';
@@ -151,6 +154,9 @@ Future<void> runMainUserJourney(WidgetTester tester) async {
         authStateProvider.overrideWith((ref) => Stream.value(FakeUser())),
         mediaEntriesProvider.overrideWith(InMemoryMediaEntriesController.new),
         mediaCatalogProvider.overrideWithValue(catalog),
+        socialRepositoryProvider.overrideWithValue(
+          FakeSocialRepository(currentUid: FakeUser().uid),
+        ),
       ],
       child: const MyShelfApp(),
     ),

@@ -70,6 +70,10 @@ and sign-out. Shelf data is isolated by authenticated account.
 - Dark, light, and system appearance preferences
 - JSON backup shared through the platform share sheet
 - Firebase email/password authentication and per-account Firestore authorization
+- Friends without Cloud Functions: pick a unique username, find people in
+  Search → People, follow/unfollow, browse someone's public shelf (only items
+  marked Public; notes, ratings, and progress stay private), copy an item to
+  your own shelf, and see "From people you follow" on Home
 
 ## Structure
 
@@ -78,7 +82,10 @@ and sign-out. Shelf data is isolated by authenticated account.
 - `lib/providers` — Riverpod state and preferences
 - `lib/core` — theme tokens and shared widgets
 - `lib/features` — dashboard, libraries, profile, and item flows
+- `lib/features/social` — public profiles, follow lists, and social widgets
 - `integration_test` — end-to-end integration test scenarios
+- `firestore-tests` — security-rules tests for `firestore.rules`
+- [`ERD.md`](ERD.md) — model entitas dan relasi data MyShelf
 
 ## Testing (Pengujian)
 
@@ -138,3 +145,20 @@ Catatan:
   `flutter test`; untuk web gunakan `flutter drive` dengan ChromeDriver.
 - Jika tidak ada perangkat, `flutter test` (langkah 2) tetap menjalankan
   skenario yang sama secara *headless*.
+
+### 4. Firestore Rules Tests
+
+`firestore-tests/rules.test.js` menguji `firestore.rules` (profil, keunikan
+username, follow, rak pribadi/publik) terhadap Firestore Emulator, jadi tidak
+menyentuh database asli. Prasyarat: Node.js, Java 21+, dan Firebase CLI.
+
+```sh
+npm install --prefix firestore-tests
+firebase emulators:exec --only firestore --project demo-myshelf-rules   "npm test --prefix firestore-tests"
+```
+
+Setelah rules diubah dan tesnya lulus, deploy ke project Firebase:
+
+```sh
+firebase deploy --only firestore:rules
+```
