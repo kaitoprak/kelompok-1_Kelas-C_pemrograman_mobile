@@ -1,11 +1,11 @@
 {
-    "name": "my_shelf",
-    "short_name": "my_shelf",
+    "name": "MyShelf",
+    "short_name": "MyShelf",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#111315",
+    "theme_color": "#111315",
+    "description": "Track the books, movies, and series you read and watch.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

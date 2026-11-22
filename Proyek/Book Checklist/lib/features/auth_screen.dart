@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/app_providers.dart';
@@ -103,10 +104,13 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Icon(
-                      Icons.auto_stories_rounded,
-                      size: 54,
-                      color: colors.primary,
+                    Center(
+                      child: SvgPicture.asset(
+                        'assets/logo/myshelf_icon.svg',
+                        width: 72,
+                        height: 72,
+                        semanticsLabel: 'MyShelf logo',
+                      ),
                     ),
                     const SizedBox(height: 14),
                     Text(
