@@ -1,0 +1,759 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../core/widgets/media_cover.dart';
+import '../core/widgets/shelf_widgets.dart';
+import '../data/media_catalog_service.dart';
+import '../domain/media_entry.dart';
+import '../domain/social_models.dart';
+import '../providers/app_providers.dart';
+import '../providers/social_providers.dart';
+import 'social/social_widgets.dart';
+
+enum SearchScope { shelf, catalog, people }
+
+class SearchScreen extends ConsumerStatefulWidget {
+  const SearchScreen({super.key, this.initialScope});
+
+  /// Tab to open on (e.g. `/search?scope=people`); defaults to My shelf.
+  final SearchScope? initialScope;
+
+  @override
+  ConsumerState<SearchScreen> createState() => _SearchScreenState();
+}
+
+class _SearchScreenState extends ConsumerState<SearchScreen> {
+  final _controller = TextEditingController();
+  late SearchScope _scope = widget.initialScope ?? SearchScope.shelf;
+  MediaType? _type;
+  MediaType _catalogType = MediaType.book;
+  MediaStatus? _status;
+  String? _genre;
+  String _query = '';
+  bool _ratingFirst = false;
+
+  // Catalog search state
+  bool _catalogLoading = false;
+  // True once a search for the current query has finished (with or without
+  // results), so "No results" is only shown for queries that were really run.
+  bool _catalogSearched = false;
+  String? _catalogError;
+  List<MediaSearchResult> _catalogResults = const [];
+  Timer? _catalogDebounce;
+  int _catalogGeneration = 0;
+
+  // People search state (same lifecycle as the catalog search).
+  bool _peopleLoading = false;
+  bool _peopleSearched = false;
+  String? _peopleError;
+  List<UserProfile> _peopleResults = const [];
+  Timer? _peopleDebounce;
+  int _peopleGeneration = 0;
+
+  @override
+  void dispose() {
+    _catalogDebounce?.cancel();
+    _peopleDebounce?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _onQueryChanged(String value) {
+    setState(() => _query = value.trim());
+    if (_scope == SearchScope.catalog) {
+      _triggerCatalogSearch();
+    } else if (_scope == SearchScope.people) {
+      _triggerPeopleSearch();
+    }
+  }
+
+  void _resetPeopleSearch() {
+    _peopleDebounce?.cancel();
+    _peopleGeneration++;
+    _peopleLoading = false;
+    _peopleSearched = false;
+    _peopleError = null;
+    _peopleResults = const [];
+  }
+
+  void _triggerPeopleSearch() {
+    setState(_resetPeopleSearch);
+    if (normalizeUsername(_query).isEmpty) return;
+    final generation = _peopleGeneration;
+    _peopleDebounce = Timer(const Duration(milliseconds: 350), () {
+      _performPeopleSearch(generation);
+    });
+  }
+
+  Future<void> _performPeopleSearch([int? generation]) async {
+    final query = normalizeUsername(_query);
+    if (query.isEmpty) return;
+    if (generation == null) {
+      _peopleDebounce?.cancel();
+      _peopleGeneration++;
+    }
+    final gen = generation ?? _peopleGeneration;
+    if (!mounted || gen != _peopleGeneration) return;
+    setState(() {
+      _peopleLoading = true;
+      _peopleError = null;
+    });
+    try {
+      final results = await ref
+          .read(socialRepositoryProvider)
+          .searchUsers(query);
+      if (!mounted || gen != _peopleGeneration) return;
+      setState(() {
+        _peopleResults = results;
+        _peopleLoading = false;
+        _peopleSearched = true;
+      });
+    } catch (_) {
+      if (!mounted || gen != _peopleGeneration) return;
+      setState(() {
+        _peopleError = 'Could not search for people. Please check your internet connection.';
+        _peopleLoading = false;
+        _peopleSearched = true;
+      });
+    }
+  }
+
+  /// Cancels any pending or in-flight catalog request and clears its results.
+  void _resetCatalogSearch() {
+    _catalogDebounce?.cancel();
+    _catalogGeneration++;
+    _catalogLoading = false;
+    _catalogSearched = false;
+    _catalogError = null;
+    _catalogResults = const [];
+  }
+
+  void _triggerCatalogSearch() {
+    setState(_resetCatalogSearch);
+    if (_query.trim().length < 2) return;
+    final generation = _catalogGeneration;
+    _catalogDebounce = Timer(const Duration(milliseconds: 450), () {
+      _performCatalogSearch(generation);
+    });
+  }
+
+  Future<void> _performCatalogSearch([int? generation]) async {
+    final query = _query.trim();
+    if (query.length < 2) return;
+    if (generation == null) {
+      // Manual search (submit / retry): supersede any pending request.
+      _catalogDebounce?.cancel();
+      _catalogGeneration++;
+    }
+    final gen = generation ?? _catalogGeneration;
+    if (!mounted || gen != _catalogGeneration) return;
+
+    setState(() {
+      _catalogLoading = true;
+      _catalogError = null;
+    });
+
+    try {
+      final results = await ref
+          .read(mediaCatalogProvider)
+          .search(_catalogType, query);
+      if (!mounted || gen != _catalogGeneration) return;
+      setState(() {
+        _catalogResults = results;
+        _catalogLoading = false;
+        _catalogSearched = true;
+      });
+    } catch (error) {
+      if (!mounted || gen != _catalogGeneration) return;
+      setState(() {
+        _catalogError = catalogErrorMessage(error);
+        _catalogLoading = false;
+        _catalogSearched = true;
+      });
+    }
+  }
+
+  void _addCatalogResultToShelf(MediaSearchResult result) {
+    final entry = MediaEntry(
+      type: _catalogType,
+      title: result.title,
+      creator: result.creator,
+      imageUrl: result.imageUrl,
+      genre: result.genre,
+      releaseYear: result.releaseYear,
+      totalPages: result.totalPages,
+      durationMinutes: result.durationMinutes,
+      totalSeasons: result.totalSeasons,
+      totalEpisodes: result.totalEpisodes,
+      synopsis: result.synopsis,
+      status: statusesFor(_catalogType).first,
+      createdAt: DateTime.now(),
+      updatedAt: DateTime.now(),
+    );
+    context.push('/entry/new/${_catalogType.name}', extra: entry);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final data = ref.watch(mediaEntriesProvider);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Search')),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+              child: Column(
+                children: [
+                  TextField(
+                    controller: _controller,
+                    autofocus: true,
+                    onChanged: _onQueryChanged,
+                    textInputAction: TextInputAction.search,
+                    onSubmitted: (_) {
+                      if (_scope == SearchScope.catalog) {
+                        _performCatalogSearch();
+                      } else if (_scope == SearchScope.people) {
+                        _performPeopleSearch();
+                      }
+                    },
+                    decoration: InputDecoration(
+                      hintText: switch (_scope) {
+                        SearchScope.shelf => 'Title, author, genre, or note',
+                        SearchScope.catalog =>
+                          'Search ${_catalogType.label.toLowerCase()} online…',
+                        SearchScope.people => 'Search people by username',
+                      },
+                      prefixIcon: const Icon(Icons.search_rounded),
+                      suffixIcon: _query.isEmpty
+                          ? null
+                          : IconButton(
+                              onPressed: () {
+                                _controller.clear();
+                                setState(() {
+                                  _query = '';
+                                  _resetCatalogSearch();
+                                  _resetPeopleSearch();
+                                });
+                              },
+                              tooltip: 'Clear search',
+                              icon: const Icon(Icons.close_rounded),
+                            ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  SegmentedButton<SearchScope>(
+                    // Three segments: no icons, so the labels fit on phones.
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(
+                        value: SearchScope.shelf,
+                        label: Text('My shelf'),
+                      ),
+                      ButtonSegment(
+                        value: SearchScope.catalog,
+                        label: Text('Online catalog'),
+                      ),
+                      ButtonSegment(
+                        value: SearchScope.people,
+                        label: Text('People'),
+                      ),
+                    ],
+                    selected: {_scope},
+                    onSelectionChanged: (selected) {
+                      setState(() => _scope = selected.first);
+                      if (_scope == SearchScope.catalog) {
+                        _triggerCatalogSearch();
+                      } else if (_scope == SearchScope.people) {
+                        _triggerPeopleSearch();
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: switch (_scope) {
+                SearchScope.shelf => _buildShelfView(context, data),
+                SearchScope.catalog => _buildCatalogView(context),
+                SearchScope.people => _buildPeopleView(context),
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildShelfView(
+    BuildContext context,
+    AsyncValue<List<MediaEntry>> data,
+  ) {
+    return data.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (error, stack) => LoadingFailure(
+        message: 'Could not load your shelf. Please check your network connection and try again.',
+        onRetry: () => ref.read(mediaEntriesProvider.notifier).refresh(),
+      ),
+      data: (entries) {
+        final genres =
+            entries
+                .map((entry) => entry.genre.trim())
+                .where((genre) => genre.isNotEmpty)
+                .toSet()
+                .toList()
+              ..sort();
+        final statuses = entries.map((entry) => entry.status).toSet().toList()
+          ..sort((a, b) => a.label.compareTo(b.label));
+        final results = entries.where((entry) {
+          final query = _query.toLowerCase();
+          final matchesText =
+              query.isEmpty ||
+              [
+                entry.title,
+                entry.creator,
+                entry.genre,
+                entry.synopsis,
+                entry.notes,
+              ].any((value) => value.toLowerCase().contains(query));
+          return matchesText &&
+              (_type == null || entry.type == _type) &&
+              (_status == null || entry.status == _status) &&
+              (_genre == null || entry.genre == _genre);
+        }).toList();
+        results.sort(
+          (a, b) => _ratingFirst
+              ? (b.rating ?? 0).compareTo(a.rating ?? 0)
+              : b.updatedAt.compareTo(a.updatedAt),
+        );
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Column(
+                children: [
+                  SizedBox(
+                    height: 44,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      children: [
+                        _TypeChip(
+                          label: 'Everything',
+                          selected: _type == null,
+                          onTap: () => setState(() => _type = null),
+                        ),
+                        for (final type in MediaType.values)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 8),
+                            child: _TypeChip(
+                              label: type.plural,
+                              selected: _type == type,
+                              onTap: () => setState(
+                                () => _type = _type == type ? null : type,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<MediaStatus>(
+                          initialValue: _status,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Status',
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                          ),
+                          items: [
+                            const DropdownMenuItem(
+                              value: null,
+                              child: Text('Any status'),
+                            ),
+                            ...statuses.map(
+                              (status) => DropdownMenuItem(
+                                value: status,
+                                child: Text(
+                                  status.label,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                          ],
+                          onChanged: (value) => setState(() => _status = value),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: _genre,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Genre',
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                          ),
+                          items: [
+                            const DropdownMenuItem(
+                              value: null,
+                              child: Text('Any genre'),
+                            ),
+                            ...genres.map(
+                              (genre) => DropdownMenuItem(
+                                value: genre,
+                                child: Text(
+                                  genre,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                          ],
+                          onChanged: (value) => setState(() => _genre = value),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      IconButton(
+                        onPressed: () =>
+                            setState(() => _ratingFirst = !_ratingFirst),
+                        tooltip: _ratingFirst
+                            ? 'Sort by recently updated'
+                            : 'Sort by rating',
+                        icon: Icon(
+                          _ratingFirst
+                              ? Icons.star_rounded
+                              : Icons.schedule_rounded,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '${results.length} ${results.length == 1 ? 'result' : 'results'}',
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: results.isEmpty
+                  ? ListView(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                      children: [
+                        EmptyState(
+                          title: entries.isEmpty
+                              ? 'Your shelf is waiting'
+                              : 'Nothing found on your shelf',
+                          message: entries.isEmpty
+                              ? 'Add your first book, film, or series to make it searchable.'
+                              : (_query.isNotEmpty
+                                    ? 'No items on your shelf match “$_query”. Try searching the online catalog.'
+                                    : 'Try a different filter or search term.'),
+                          actionLabel: entries.isEmpty
+                              ? (_type != null
+                                    ? 'Add a ${_type!.label.toLowerCase()}'
+                                    : 'Add a book')
+                              : (_query.isNotEmpty
+                                    ? 'Search online catalog'
+                                    : 'Clear search'),
+                          onAction: entries.isEmpty
+                              ? () => context.push(
+                                  '/entry/new/${_type?.name ?? 'book'}',
+                                )
+                              : (_query.isNotEmpty
+                                    ? () {
+                                        setState(() {
+                                          _scope = SearchScope.catalog;
+                                          if (_type != null) {
+                                            _catalogType = _type!;
+                                          }
+                                        });
+                                        _triggerCatalogSearch();
+                                      }
+                                    : () {
+                                        _controller.clear();
+                                        setState(() {
+                                          _query = '';
+                                          _type = null;
+                                          _status = null;
+                                          _genre = null;
+                                        });
+                                      }),
+                          icon: Icons.manage_search_rounded,
+                        ),
+                      ],
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+                      itemCount: results.length,
+                      separatorBuilder: (context, index) =>
+                          const SizedBox(height: 10),
+                      itemBuilder: (context, index) =>
+                          EntryTile(entry: results[index]),
+                    ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildPeopleView(BuildContext context) {
+    Widget message(Widget child) =>
+        ListView(padding: const EdgeInsets.all(24), children: [child]);
+
+    final query = normalizeUsername(_query);
+    if (query.isEmpty) {
+      return message(
+        const EmptyState(
+          title: 'Find people',
+          message:
+              'Search by username to follow friends and see what they share.',
+          icon: Icons.person_search_rounded,
+        ),
+      );
+    }
+    if (_peopleError case final error?) {
+      return message(
+        LoadingFailure(message: error, onRetry: () => _performPeopleSearch()),
+      );
+    }
+    if (!_peopleSearched) {
+      return Column(
+        children: [
+          if (_peopleLoading) const LinearProgressIndicator(),
+          Expanded(
+            child: message(
+              const EmptyState(
+                title: 'Searching people…',
+                message: 'Looking for matching usernames.',
+                icon: Icons.person_search_rounded,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+    if (_peopleResults.isEmpty) {
+      return message(
+        EmptyState(
+          title: 'No people found',
+          message: 'Nobody has a username starting with “$query”.',
+          icon: Icons.person_off_outlined,
+        ),
+      );
+    }
+    final me = ref.read(socialRepositoryProvider).currentUid;
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+      itemCount: _peopleResults.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      itemBuilder: (_, index) => UserTile(
+        profile: _peopleResults[index],
+        isMe: _peopleResults[index].uid == me,
+      ),
+    );
+  }
+
+  Widget _buildCatalogView(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+          child: Row(
+            children: [
+              for (final type in MediaType.values)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: FilterChip(
+                    label: Text(type.label),
+                    selected: _catalogType == type,
+                    showCheckmark: false,
+                    onSelected: (_) {
+                      setState(() => _catalogType = type);
+                      if (_query.length >= 2) _triggerCatalogSearch();
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (_catalogLoading) const LinearProgressIndicator(),
+        Expanded(child: _buildCatalogContent(context)),
+      ],
+    );
+  }
+
+  Widget _buildCatalogContent(BuildContext context) {
+    if (_catalogError != null) {
+      return ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          LoadingFailure(
+            message: _catalogError!,
+            onRetry: () => _performCatalogSearch(),
+          ),
+        ],
+      );
+    }
+
+    if (_query.length < 2) {
+      return ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          EmptyState(
+            title: 'Search the catalog',
+            message: 'Type at least 2 characters to search Open Library, TMDB, or TVmaze.',
+            icon: Icons.travel_explore_rounded,
+          ),
+        ],
+      );
+    }
+
+    if (!_catalogSearched) {
+      // Waiting for the debounce or the request itself. The service enforces
+      // a timeout, so this always resolves to results or an error state.
+      return ListView(
+        padding: const EdgeInsets.all(24),
+        children: const [
+          EmptyState(
+            title: 'Searching the catalog…',
+            message: 'Looking for matching titles online.',
+            icon: Icons.travel_explore_rounded,
+          ),
+        ],
+      );
+    }
+
+    if (_catalogResults.isEmpty) {
+      return ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          EmptyState(
+            title: 'No results found',
+            message:
+                'No ${_catalogType.label.toLowerCase()} matched “$_query” in the online catalog.',
+            actionLabel: 'Add manually',
+            onAction: () => context.push('/entry/new/${_catalogType.name}'),
+            icon: Icons.search_off_rounded,
+          ),
+        ],
+      );
+    }
+
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+      itemCount: _catalogResults.length,
+      separatorBuilder: (context, index) => const SizedBox(height: 10),
+      itemBuilder: (context, index) {
+        final result = _catalogResults[index];
+        final subtitle = [
+          if (result.creator.isNotEmpty) result.creator,
+          if (result.releaseYear != null) '${result.releaseYear}',
+          if (result.genre.isNotEmpty) result.genre,
+        ].join(' · ');
+
+        return Card(
+          clipBehavior: Clip.antiAlias,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                MediaCover(
+                  type: _catalogType,
+                  imageUrl: result.imageUrl,
+                  width: 58,
+                  height: 78,
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        result.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      if (subtitle.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
+                              ),
+                        ),
+                      ],
+                      if (result.synopsis.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          result.synopsis,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
+                              ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton.filledTonal(
+                  tooltip: 'Add to shelf',
+                  onPressed: () => _addCatalogResultToShelf(result),
+                  icon: const Icon(Icons.add_rounded),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _TypeChip extends StatelessWidget {
+  const _TypeChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => FilterChip(
+    label: Text(label),
+    selected: selected,
+    onSelected: (_) => onTap(),
+    showCheckmark: false,
+    materialTapTargetSize: MaterialTapTargetSize.padded,
+  );
+}
