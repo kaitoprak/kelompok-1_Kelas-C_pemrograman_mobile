@@ -9,10 +9,14 @@ import 'package:image_picker/image_picker.dart';
 import '../core/utils/image_storage.dart';
 import '../core/widgets/media_cover.dart';
 import '../core/widgets/rating_stars.dart';
+import 'edit_entry/cover_handling.dart';
+import 'edit_entry/entry_form_logic.dart';
+import 'edit_entry/entry_form_widgets.dart';
 import '../data/media_catalog_service.dart';
 import '../domain/media_entry.dart';
 import '../providers/app_providers.dart';
 import 'barcode_scanner_screen.dart';
+import '../core/utils/error_messages.dart';
 
 class EditEntryScreen extends ConsumerStatefulWidget {
   const EditEntryScreen({super.key, required this.type, this.entry});
@@ -20,21 +24,12 @@ class EditEntryScreen extends ConsumerStatefulWidget {
   final MediaType type;
   final MediaEntry? entry;
 
-  static final firstAllowedDate = DateTime(1900);
+  static DateTime get firstAllowedDate => EntryFormRules.firstAllowedDate;
 
   /// Started/finished dates record something that already happened, so they
-  /// may not lie in the future (or before 1900).
-  static String? dateError(DateTime? date, String label, {DateTime? now}) {
-    if (date == null) return null;
-    final today = DateUtils.dateOnly(now ?? DateTime.now());
-    if (DateUtils.dateOnly(date).isAfter(today)) {
-      return '$label date cannot be in the future';
-    }
-    if (date.isBefore(firstAllowedDate)) {
-      return '$label date must be in 1900 or later';
-    }
-    return null;
-  }
+  /// may not lie in the future (or before 1900). See [EntryFormRules].
+  static String? dateError(DateTime? date, String label, {DateTime? now}) =>
+      EntryFormRules.dateError(date, label, now: now);
 
   @override
   ConsumerState<EditEntryScreen> createState() => _EditEntryScreenState();
@@ -60,6 +55,11 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
   late MediaVisibility _visibility;
   double? _ratingValue;
   String? _imagePath;
+
+  /// A picked cover waiting to be uploaded to Firebase Storage on save
+  /// (only when [coverStorageProvider] is on; [_imagePath] then holds a
+  /// local preview).
+  Uint8List? _pendingCover;
   DateTime? _startedAt;
   DateTime? _completedAt;
   bool _saving = false;
@@ -149,19 +149,6 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
     super.dispose();
   }
 
-  int _number(TextEditingController controller) =>
-      int.tryParse(controller.text.trim()) ?? 0;
-
-  String? _optionalNumber(String? value, {int? min, int? max}) {
-    if (value == null || value.trim().isEmpty) return null;
-    final parsed = int.tryParse(value.trim());
-    if (parsed == null) return 'Enter a valid number';
-    if (parsed < 0) return 'Negative values are not allowed';
-    if (min != null && parsed < min) return 'Must be at least $min';
-    if (max != null && parsed > max) return 'Must be $max or less';
-    return null;
-  }
-
   Future<void> _pickCover() async {
     try {
       final image = await ImagePicker().pickImage(
@@ -171,6 +158,17 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
       );
       if (image == null || !mounted) return;
       final bytes = await image.readAsBytes();
+      if (ref.read(coverStorageProvider) != null) {
+        // Checked now so the user hears about it before saving; the file is
+        // uploaded only when the entry is saved, to avoid orphaned uploads.
+        final picked = checkPickedCover(bytes);
+        if (!mounted) return;
+        setState(() {
+          _pendingCover = picked.bytes;
+          _imagePath = picked.previewUri;
+        });
+        return;
+      }
       final filename = 'cover_${DateTime.now().microsecondsSinceEpoch}.jpg';
       final destination = await persistCover(
         bytes,
@@ -180,9 +178,13 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
       if (mounted) setState(() => _imagePath = destination);
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Could not add image: $error')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Could not add image: ${friendlyErrorMessage(error)}',
+            ),
+          ),
+        );
       }
     }
   }
@@ -402,93 +404,65 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
 
   String _countText(int count) => count == 0 ? '' : '$count';
 
-  void _save() {
+  Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
-
-    final dateProblem =
-        EditEntryScreen.dateError(_startedAt, 'Started') ??
-        EditEntryScreen.dateError(_completedAt, 'Finished');
-    if (dateProblem != null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(dateProblem)));
-      return;
-    }
-
-    if (_startedAt != null &&
-        _completedAt != null &&
-        _completedAt!.isBefore(_startedAt!)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Finished date cannot be before started date'),
-        ),
-      );
-      return;
-    }
-
-    if (_ratingValue != null &&
-        (_ratingValue! < 0 || _ratingValue! > 5 || _ratingValue!.isNaN)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Rating must be between 0 and 5')),
-      );
+    final problem = EntryFormRules.preSaveProblem(
+      startedAt: _startedAt,
+      completedAt: _completedAt,
+      rating: _ratingValue,
+    );
+    if (problem != null) {
+      _showMessage(problem);
       return;
     }
 
     setState(() => _saving = true);
-    final now = DateTime.now();
-    final started =
-        _startedAt ??
-        ([_status].any(
-              (status) =>
-                  status == MediaStatus.currentlyReading ||
-                  status == MediaStatus.watching,
-            )
-            ? now
-            : null);
-    final completed = _status == MediaStatus.completed
-        ? (_completedAt ??
-              (started != null && started.isAfter(now) ? started : now))
-        : _completedAt;
-
-    if (started != null && completed != null && completed.isBefore(started)) {
+    final cover = await prepareCoverForSave(
+      ref.read(coverStorageProvider),
+      pending: _pendingCover,
+      currentPath: _imagePath,
+    );
+    if (!mounted) return;
+    if (cover.error != null) {
       setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Finished date cannot be before started date'),
-        ),
-      );
+      _showMessage(cover.error!);
       return;
     }
+    if (cover.imagePath != null) _pendingCover = null;
 
-    final entry = MediaEntry(
-      id: _entry?.id,
-      type: widget.type,
-      title: _title.text.trim(),
-      creator: _creator.text.trim(),
-      imagePath: _imagePath,
-      imageUrl: _imageUrl.text.trim(),
-      genre: _genre.text.trim(),
-      releaseYear: int.tryParse(_year.text.trim()),
-      totalPages: widget.type == MediaType.book ? _number(_totalPages) : 0,
-      pagesRead: widget.type == MediaType.book ? _number(_pagesRead) : 0,
-      durationMinutes: widget.type == MediaType.movie ? _number(_duration) : 0,
-      synopsis: _synopsis.text.trim(),
-      totalSeasons: widget.type == MediaType.series ? _number(_seasons) : 0,
-      totalEpisodes: widget.type == MediaType.series ? _number(_episodes) : 0,
-      currentSeason: widget.type == MediaType.series
-          ? _number(_currentSeason).clamp(1, 999)
-          : 1,
-      currentEpisode: widget.type == MediaType.series
-          ? _number(_currentEpisode)
-          : 0,
-      status: _status,
-      rating: _ratingValue,
-      notes: _notes.text.trim(),
-      visibility: _visibility,
-      startedAt: started,
-      completedAt: completed,
-      createdAt: _entry?.createdAt ?? now,
-      updatedAt: now,
+    final assembled = assembleEntry(
+      EntryFormValues(
+        type: widget.type,
+        original: _entry,
+        title: _title.text,
+        creator: _creator.text,
+        imagePath: cover.imagePath ?? _imagePath,
+        imageUrl: _imageUrl.text,
+        genre: _genre.text,
+        year: _year.text,
+        totalPages: _totalPages.text,
+        pagesRead: _pagesRead.text,
+        duration: _duration.text,
+        synopsis: _synopsis.text,
+        seasons: _seasons.text,
+        episodes: _episodes.text,
+        currentSeason: _currentSeason.text,
+        currentEpisode: _currentEpisode.text,
+        status: _status,
+        rating: _ratingValue,
+        notes: _notes.text,
+        visibility: _visibility,
+        startedAt: _startedAt,
+        completedAt: _completedAt,
+      ),
+      now: DateTime.now(),
     );
+    final entry = assembled.entry;
+    if (entry == null) {
+      setState(() => _saving = false);
+      _showMessage(assembled.problem!);
+      return;
+    }
 
     final messenger = ScaffoldMessenger.of(context);
     final saveFuture = ref.read(mediaEntriesProvider.notifier).save(entry);
@@ -511,17 +485,30 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
             if (messenger.mounted) {
               messenger.hideCurrentSnackBar();
               messenger.showSnackBar(
-                SnackBar(content: Text('Could not save: $error')),
+                SnackBar(
+                  content: Text(
+                    'Could not save: ${friendlyErrorMessage(error)}',
+                  ),
+                ),
               );
             }
           }),
     );
   }
 
+  void _showMessage(String message) =>
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+
   @override
   Widget build(BuildContext context) {
     final isBook = widget.type == MediaType.book;
     final isMovie = widget.type == MediaType.movie;
+    // Sharing publicly needs a verified email; an entry that is already
+    // public may stay public, so existing users lose nothing.
+    final canSharePublicly =
+        ref.watch(emailVerificationProvider).verified ||
+        _entry?.visibility == MediaVisibility.public;
     final title = _isNew
         ? 'Add ${widget.type.label.toLowerCase()}'
         : 'Edit ${widget.type.label.toLowerCase()}';
@@ -546,14 +533,14 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _sectionLabel(context, 'The basics'),
+                entrySectionLabel(context, 'The basics'),
                 const SizedBox(height: 12),
                 if (isBook)
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
-                        child: _field(
+                        child: entryTextField(
                           _title,
                           'Title',
                           required: true,
@@ -589,7 +576,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
                     ],
                   )
                 else
-                  _field(
+                  entryTextField(
                     _title,
                     'Title',
                     required: true,
@@ -694,7 +681,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
                     ),
                 ],
                 const SizedBox(height: 12),
-                _field(
+                entryTextField(
                   _creator,
                   isBook ? 'Author' : 'Director / creator',
                   validator: (value) {
@@ -709,7 +696,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
-                      child: _field(
+                      child: entryTextField(
                         _genre,
                         'Genre',
                         validator: (value) {
@@ -722,24 +709,25 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: _field(
+                      child: entryTextField(
                         _year,
                         'Release year',
                         keyboardType: TextInputType.number,
                         inputFormatters: [
                           FilteringTextInputFormatter.allow(RegExp(r'[-\d]')),
                         ],
-                        validator: (value) => _optionalNumber(
-                          value,
-                          min: 1800,
-                          max: DateTime.now().year + 10,
-                        ),
+                        validator: (value) =>
+                            EntryFormRules.optionalNumberError(
+                              value,
+                              min: 1800,
+                              max: DateTime.now().year + 10,
+                            ),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 22),
-                _sectionLabel(context, 'Cover or poster'),
+                entrySectionLabel(context, 'Cover or poster'),
                 const SizedBox(height: 12),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -764,7 +752,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
                             ),
                           ),
                           const SizedBox(height: 8),
-                          _field(
+                          entryTextField(
                             _imageUrl,
                             'Or paste an image URL',
                             keyboardType: TextInputType.url,
@@ -789,14 +777,19 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
                   ],
                 ),
                 const SizedBox(height: 22),
-                _sectionLabel(context, 'Your tracking'),
+                entrySectionLabel(context, 'Your tracking'),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<MediaVisibility>(
                   initialValue: _visibility,
                   isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Visibility'),
-                  items: const [
-                    DropdownMenuItem(
+                  decoration: InputDecoration(
+                    labelText: 'Visibility',
+                    helperText: canSharePublicly
+                        ? null
+                        : 'Verify your email (Profile tab) to share publicly',
+                  ),
+                  items: [
+                    const DropdownMenuItem(
                       value: MediaVisibility.private,
                       child: Text(
                         'Private — only you',
@@ -805,7 +798,8 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
                     ),
                     DropdownMenuItem(
                       value: MediaVisibility.public,
-                      child: Text(
+                      enabled: canSharePublicly,
+                      child: const Text(
                         'Public — share basic details',
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -850,7 +844,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
-                        child: _field(
+                        child: entryTextField(
                           _totalPages,
                           'Total pages',
                           keyboardType: TextInputType.number,
@@ -858,7 +852,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
                             FilteringTextInputFormatter.allow(RegExp(r'[-\d]')),
                           ],
                           validator: (value) {
-                            final error = _optionalNumber(
+                            final error = EntryFormRules.optionalNumberError(
                               value,
                               min: 1,
                               max: 99999,
@@ -878,7 +872,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
                       ),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: _field(
+                        child: entryTextField(
                           _pagesRead,
                           'Pages read',
                           keyboardType: TextInputType.number,
@@ -886,7 +880,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
                             FilteringTextInputFormatter.allow(RegExp(r'[-\d]')),
                           ],
                           validator: (value) {
-                            final error = _optionalNumber(
+                            final error = EntryFormRules.optionalNumberError(
                               value,
                               min: 0,
                               max: 99999,
@@ -904,22 +898,25 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
                     ],
                   ),
                 ] else if (isMovie) ...[
-                  _field(
+                  entryTextField(
                     _duration,
                     'Duration in minutes',
                     keyboardType: TextInputType.number,
                     inputFormatters: [
                       FilteringTextInputFormatter.allow(RegExp(r'[-\d]')),
                     ],
-                    validator: (value) =>
-                        _optionalNumber(value, min: 1, max: 5000),
+                    validator: (value) => EntryFormRules.optionalNumberError(
+                      value,
+                      min: 1,
+                      max: 5000,
+                    ),
                   ),
                 ] else ...[
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
-                        child: _field(
+                        child: entryTextField(
                           _seasons,
                           'Total seasons',
                           keyboardType: TextInputType.number,
@@ -927,7 +924,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
                             FilteringTextInputFormatter.allow(RegExp(r'[-\d]')),
                           ],
                           validator: (value) {
-                            final error = _optionalNumber(
+                            final error = EntryFormRules.optionalNumberError(
                               value,
                               min: 1,
                               max: 500,
@@ -947,7 +944,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
                       ),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: _field(
+                        child: entryTextField(
                           _episodes,
                           'Total episodes',
                           keyboardType: TextInputType.number,
@@ -955,7 +952,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
                             FilteringTextInputFormatter.allow(RegExp(r'[-\d]')),
                           ],
                           validator: (value) {
-                            final error = _optionalNumber(
+                            final error = EntryFormRules.optionalNumberError(
                               value,
                               min: 1,
                               max: 100000,
@@ -981,7 +978,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
-                        child: _field(
+                        child: entryTextField(
                           _currentSeason,
                           'Current season',
                           keyboardType: TextInputType.number,
@@ -989,7 +986,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
                             FilteringTextInputFormatter.allow(RegExp(r'[-\d]')),
                           ],
                           validator: (value) {
-                            final error = _optionalNumber(
+                            final error = EntryFormRules.optionalNumberError(
                               value,
                               min: 1,
                               max: 500,
@@ -1007,7 +1004,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
                       ),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: _field(
+                        child: entryTextField(
                           _currentEpisode,
                           'Episode watched',
                           keyboardType: TextInputType.number,
@@ -1015,7 +1012,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
                             FilteringTextInputFormatter.allow(RegExp(r'[-\d]')),
                           ],
                           validator: (value) {
-                            final error = _optionalNumber(
+                            final error = EntryFormRules.optionalNumberError(
                               value,
                               min: 0,
                               max: 100000,
@@ -1047,12 +1044,12 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
                   onChanged: (rating) => setState(() => _ratingValue = rating),
                 ),
                 const SizedBox(height: 22),
-                _sectionLabel(context, 'Dates & notes'),
+                entrySectionLabel(context, 'Dates & notes'),
                 const SizedBox(height: 10),
                 Row(
                   children: [
                     Expanded(
-                      child: _dateButton(
+                      child: entryDateButton(
                         'Started',
                         _startedAt,
                         _pickStartedDate,
@@ -1063,7 +1060,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: _dateButton(
+                      child: entryDateButton(
                         'Finished',
                         _completedAt,
                         _pickCompletedDate,
@@ -1089,14 +1086,14 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
                     ),
                   ),
                 const SizedBox(height: 12),
-                _field(
+                entryTextField(
                   _synopsis,
                   'Synopsis',
                   maxLines: 3,
                   textCapitalization: TextCapitalization.sentences,
                 ),
                 const SizedBox(height: 12),
-                _field(
+                entryTextField(
                   _notes,
                   'Personal notes',
                   maxLines: 4,
@@ -1121,76 +1118,4 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
       ),
     );
   }
-
-  Widget _sectionLabel(BuildContext context, String text) => Text(
-    text.toUpperCase(),
-    style: Theme.of(context).textTheme.labelMedium?.copyWith(
-      letterSpacing: 1.1,
-      fontWeight: FontWeight.w800,
-      color: Theme.of(context).colorScheme.onSurfaceVariant,
-    ),
-  );
-
-  Widget _field(
-    TextEditingController controller,
-    String label, {
-    bool required = false,
-    int maxLines = 1,
-    TextInputType? keyboardType,
-    TextCapitalization textCapitalization = TextCapitalization.none,
-    List<TextInputFormatter>? inputFormatters,
-    String? Function(String?)? validator,
-    ValueChanged<String>? onChanged,
-  }) => TextFormField(
-    controller: controller,
-    maxLines: maxLines,
-    keyboardType: keyboardType,
-    textCapitalization: textCapitalization,
-    inputFormatters: inputFormatters,
-    onChanged: onChanged,
-    validator:
-        validator ??
-        (required
-            ? (value) => value == null || value.trim().isEmpty
-                  ? 'Please enter a title'
-                  : null
-            : null),
-    decoration: InputDecoration(
-      labelText: label,
-      suffixText: required ? '*' : null,
-      alignLabelWithHint: maxLines > 1,
-    ),
-  );
-
-  Widget _dateButton(
-    String label,
-    DateTime? date,
-    VoidCallback onPressed, {
-    VoidCallback? onClear,
-  }) => Row(
-    children: [
-      Expanded(
-        child: OutlinedButton.icon(
-          onPressed: onPressed,
-          icon: const Icon(Icons.calendar_month_rounded, size: 18),
-          label: Text(
-            date == null
-                ? label
-                : '$label · ${date.day}/${date.month}/${date.year}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-      ),
-      if (date != null && onClear != null) ...[
-        const SizedBox(width: 4),
-        IconButton(
-          visualDensity: VisualDensity.compact,
-          tooltip: 'Clear $label date',
-          onPressed: onClear,
-          icon: const Icon(Icons.close_rounded, size: 18),
-        ),
-      ],
-    ],
-  );
 }

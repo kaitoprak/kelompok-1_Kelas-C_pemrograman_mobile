@@ -1,0 +1,42 @@
+rules_version = '2';
+
+// Cover images (lib/data/cover_storage.dart). Only used when the app is
+// built with --dart-define=USE_FIREBASE_STORAGE=true.
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    // users/{uid}/covers/{20 random letters/digits}.{jpg|png|webp}
+    match /users/{userId}/covers/{fileName} {
+      // Owner only. The app shows covers through their download URL, whose
+      // secret token is what grants access there.
+      allow read: if isOwner(userId);
+
+      // New files only: the app never overwrites a cover, it uploads a new
+      // name and deletes the old file after the entry is saved.
+      allow create: if isOwner(userId) &&
+        resource == null &&
+        fileName.matches('^[A-Za-z0-9]{20}[.](jpg|png|webp)$') &&
+        request.resource.size > 0 &&
+        // Must match CoverRules.maxBytes (2 MB).
+        request.resource.size <= 2 * 1024 * 1024 &&
+        (
+          (fileName.matches('.*[.]jpg$') &&
+            request.resource.contentType == 'image/jpeg') ||
+          (fileName.matches('.*[.]png$') &&
+            request.resource.contentType == 'image/png') ||
+          (fileName.matches('.*[.]webp$') &&
+            request.resource.contentType == 'image/webp')
+        );
+      allow update: if false;
+      allow delete: if isOwner(userId);
+    }
+
+    // Everything else is closed.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

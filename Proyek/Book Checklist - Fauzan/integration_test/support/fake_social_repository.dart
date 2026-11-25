@@ -110,6 +110,22 @@ class FakeSocialRepository implements SocialRepository {
     return publicEntries.where((e) => e.ownerId == uid).toList();
   }
 
+  /// Offset-based pages over [publicShelf] (the cursor holds an int).
+  @override
+  Future<PublicShelfPage> publicShelfPage(
+    String uid, {
+    PublicShelfCursor? after,
+    int pageSize = PublicShelfPage.defaultSize,
+  }) async {
+    final all = await publicShelf(uid);
+    final start = (after?.position as int?) ?? 0;
+    final end = (start + pageSize).clamp(0, all.length);
+    return PublicShelfPage(
+      all.sublist(start.clamp(0, all.length), end),
+      next: end < all.length ? PublicShelfCursor(end) : null,
+    );
+  }
+
   @override
   Future<List<FeedItem>> followingFeed({int limit = 10}) async {
     _check();

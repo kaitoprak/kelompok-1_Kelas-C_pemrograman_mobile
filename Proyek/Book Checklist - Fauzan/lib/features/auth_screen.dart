@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../domain/password_policy.dart';
 import '../providers/app_providers.dart';
 
 class AuthScreen extends ConsumerStatefulWidget {
@@ -80,7 +81,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   String _authErrorMessage(String code) => switch (code) {
     'invalid-email' => 'Enter a valid email address.',
     'email-already-in-use' => 'An account already uses this email.',
-    'weak-password' => 'Choose a stronger password.',
+    'weak-password' || 'password-does-not-meet-requirements' =>
+      'Choose a stronger password. ${PasswordPolicy.description}',
     'user-not-found' ||
     'wrong-password' ||
     'invalid-credential' => 'Email or password is incorrect.',
@@ -176,6 +178,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                       onFieldSubmitted: (_) => _busy ? null : _submit(),
                       decoration: InputDecoration(
                         labelText: 'Password',
+                        helperText: _registering
+                            ? PasswordPolicy.description
+                            : null,
+                        helperMaxLines: 2,
                         prefixIcon: const Icon(Icons.lock_outline_rounded),
                         suffixIcon: IconButton(
                           tooltip: _obscurePassword
@@ -191,10 +197,16 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                           ),
                         ),
                       ),
+                      // New accounts follow PasswordPolicy; sign-in only
+                      // needs a value, so older accounts with shorter
+                      // passwords keep working.
                       validator: (value) {
                         final password = value ?? '';
-                        if (_registering && password.length < 6) {
-                          return 'Use at least 6 characters.';
+                        if (_registering) {
+                          return PasswordPolicy.check(
+                            password,
+                            email: _email.text,
+                          );
                         }
                         return password.isEmpty ? 'Enter your password.' : null;
                       },

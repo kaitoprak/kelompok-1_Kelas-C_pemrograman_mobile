@@ -12,7 +12,9 @@ import '../core/widgets/shelf_widgets.dart';
 import '../data/push_notification_service.dart';
 import '../domain/media_entry.dart';
 import '../providers/app_providers.dart';
+import 'account/account_widgets.dart';
 import 'social/social_widgets.dart';
+import '../core/utils/error_messages.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
@@ -76,6 +78,7 @@ class ProfileScreen extends ConsumerWidget {
             return ListView(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
               children: [
+                const EmailVerificationCard(),
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(20),
@@ -357,12 +360,17 @@ class ProfileScreen extends ConsumerWidget {
                               .read(pushNotificationServiceProvider)
                               .unregister(uid);
                         }
+                        // The daily reminder must not fire for the next
+                        // account on this device.
+                        await ref.read(localSessionCleanerProvider).onSignOut();
                         await ref.read(authRepositoryProvider).signOut();
                       } catch (error) {
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
-                              content: Text('Could not sign out: $error'),
+                              content: Text(
+                                'Could not sign out: ${friendlyErrorMessage(error)}',
+                              ),
                             ),
                           );
                         }
@@ -370,6 +378,8 @@ class ProfileScreen extends ConsumerWidget {
                     },
                   ),
                 ),
+                const SizedBox(height: 12),
+                const DeleteAccountTile(),
                 const SizedBox(height: 22),
                 Center(
                   child: Text(
@@ -451,7 +461,11 @@ class ProfileScreen extends ConsumerWidget {
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Backup could not be created: $error')),
+          SnackBar(
+            content: Text(
+              'Backup could not be created: ${friendlyErrorMessage(error)}',
+            ),
+          ),
         );
       }
     }
@@ -468,7 +482,11 @@ class ProfileScreen extends ConsumerWidget {
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not share shelf summary: $error')),
+          SnackBar(
+            content: Text(
+              'Could not share shelf summary: ${friendlyErrorMessage(error)}',
+            ),
+          ),
         );
       }
     }
@@ -493,7 +511,11 @@ class ProfileScreen extends ConsumerWidget {
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not schedule reminder: $error')),
+          SnackBar(
+            content: Text(
+              'Could not schedule reminder: ${friendlyErrorMessage(error)}',
+            ),
+          ),
         );
       }
     }
@@ -508,7 +530,11 @@ class ProfileScreen extends ConsumerWidget {
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not disable reminder: $error')),
+          SnackBar(
+            content: Text(
+              'Could not disable reminder: ${friendlyErrorMessage(error)}',
+            ),
+          ),
         );
       }
     }

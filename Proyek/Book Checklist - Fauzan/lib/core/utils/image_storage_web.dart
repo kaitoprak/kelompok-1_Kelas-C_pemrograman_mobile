@@ -6,3 +6,15 @@ Future<String> persistCover(
   String filename, {
   String mimeType = 'image/jpeg',
 }) async => 'data:$mimeType;base64,${base64Encode(bytes)}';
+
+/// The bytes of a cover saved by an older version (a `data:` URI), or null.
+Future<Uint8List?> readLegacyCover(String source) async {
+  if (!source.startsWith('data:')) return null;
+  final separator = source.indexOf(',');
+  if (separator < 0) return null;
+  try {
+    return base64Decode(source.substring(separator + 1));
+  } on FormatException {
+    return null;
+  }
+}

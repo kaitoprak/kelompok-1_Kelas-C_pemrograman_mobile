@@ -54,6 +54,8 @@ dependencies:
   flutter_timezone: ^5.1.1
   mobile_scanner: ^7.5.0
   firebase_messaging: ^17.1.0
+  firebase_app_check: ^0.5.2
+  firebase_storage: ^14.1.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -67,6 +69,9 @@ dev_dependencies:
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
   sqflite_common_ffi: ^2.4.7
+  fake_cloud_firestore: ^4.5.0
+  firebase_auth_mocks: ^0.16.0
+  yaml: ^3.1.4
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

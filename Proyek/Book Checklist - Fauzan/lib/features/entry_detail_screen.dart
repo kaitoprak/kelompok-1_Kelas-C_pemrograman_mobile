@@ -11,6 +11,7 @@ import '../core/widgets/shelf_widgets.dart';
 import '../core/utils/share_content.dart';
 import '../domain/media_entry.dart';
 import '../providers/app_providers.dart';
+import '../core/utils/error_messages.dart';
 
 class EntryDetailScreen extends ConsumerWidget {
   const EntryDetailScreen({super.key, required this.id});
@@ -415,8 +416,9 @@ class _DetailView extends ConsumerWidget {
 
   void _showActionError(BuildContext context, String message, Object error) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('$message: $error')));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('$message: ${friendlyErrorMessage(error)}')),
+    );
   }
 
   static Widget _detailValue(

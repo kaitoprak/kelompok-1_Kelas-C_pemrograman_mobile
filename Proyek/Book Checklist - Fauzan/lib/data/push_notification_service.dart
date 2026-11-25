@@ -5,6 +5,8 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
+import 'local_notifications.dart';
+
 enum PushStatus {
   /// Web and desktop builds do not receive push notifications.
   unsupported,
@@ -47,10 +49,10 @@ class PushNotificationService {
     FirebaseMessaging? messaging,
     FirebaseFirestore? firestore,
     FlutterLocalNotificationsPlugin? localNotifications,
+    LocalNotifications? local,
   }) : _messagingOverride = messaging,
        _firestoreOverride = firestore,
-       _localNotifications =
-           localNotifications ?? FlutterLocalNotificationsPlugin();
+       _local = local ?? LocalNotifications(plugin: localNotifications);
 
   static const channelId = 'push_notifications';
   static const channelName = 'Push notifications';
@@ -58,7 +60,8 @@ class PushNotificationService {
 
   final FirebaseMessaging? _messagingOverride;
   final FirebaseFirestore? _firestoreOverride;
-  final FlutterLocalNotificationsPlugin _localNotifications;
+  final LocalNotifications _local;
+  StreamSubscription<String?>? _localTaps;
 
   // Resolved lazily so constructing the service never touches Firebase.
   FirebaseMessaging get _messaging =>
@@ -74,10 +77,25 @@ class PushNotificationService {
   String? _registeredUid;
   var _notificationId = 1000;
 
-  static bool get isSupported =>
-      !kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.android ||
-          defaultTargetPlatform == TargetPlatform.iOS);
+  static bool get isSupported => LocalNotifications.isSupported;
+
+  /// Routes taps on local notifications (push messages shown while the app
+  /// was open, and the daily reminder) to [pendingRoute], including the tap
+  /// that launched the app. Independent of push registration, so it works
+  /// even when push is denied. Safe to call repeatedly.
+  Future<void> startLocalTapRouting() async {
+    if (!isSupported || _localTaps != null) return;
+    _localTaps = _local.taps.listen(
+      (payload) => _openRoute(routeFor({'route': payload})),
+    );
+    try {
+      await _local.ensureInitialized();
+      final launch = _local.takeLaunchPayload();
+      if (launch != null) _openRoute(routeFor({'route': launch}));
+    } catch (error) {
+      debugPrint('Local notifications unavailable: $error');
+    }
+  }
 
   /// Asks for permission, stores the device token for [uid] and starts
   /// listening for messages. Never throws: failures are reported in the
@@ -182,21 +200,18 @@ class PushNotificationService {
   }
 
   Future<void> _initializeLocalNotifications() async {
-    // Re-run on every registration: the plugin is shared with the daily
-    // reminder, and the latest initialize() call owns the tap callback.
-    await _localNotifications.initialize(
-      const InitializationSettings(
-        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
-        iOS: DarwinInitializationSettings(
-          requestAlertPermission: false,
-          requestBadgePermission: false,
-          requestSoundPermission: false,
-        ),
-      ),
-      onDidReceiveNotificationResponse: (response) =>
-          _openRoute(response.payload),
-    );
-    await _localNotifications
+    // Initialized once for the whole app (LocalNotifications); taps reach
+    // us through startLocalTapRouting(), whatever initialized it first.
+    await _local.ensureInitialized();
+    await createPushChannel(_local.plugin);
+  }
+
+  /// The Android channel pushes are shown on (also referenced in
+  /// AndroidManifest.xml as the FCM default channel).
+  static Future<void> createPushChannel(
+    FlutterLocalNotificationsPlugin plugin,
+  ) async {
+    await plugin
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin
         >()
@@ -210,6 +225,16 @@ class PushNotificationService {
         );
   }
 
+  static const pushDetails = NotificationDetails(
+    android: AndroidNotificationDetails(
+      channelId,
+      channelName,
+      channelDescription: 'Announcements and updates from MyShelf.',
+      importance: Importance.high,
+      priority: Priority.high,
+    ),
+  );
+
   /// Android does not display FCM notifications while the app is open, so
   /// show them as local notifications. iOS shows them itself (see
   /// setForegroundNotificationPresentationOptions).
@@ -220,19 +245,11 @@ class PushNotificationService {
       return;
     }
     try {
-      await _localNotifications.show(
+      await _local.plugin.show(
         _notificationId++,
         notification.title,
         notification.body,
-        const NotificationDetails(
-          android: AndroidNotificationDetails(
-            channelId,
-            channelName,
-            channelDescription: 'Announcements and updates from MyShelf.',
-            importance: Importance.high,
-            priority: Priority.high,
-          ),
-        ),
+        pushDetails,
         payload: routeFor(message.data),
       );
     } catch (error) {
@@ -254,6 +271,61 @@ class PushNotificationService {
 
   Future<void> dispose() async {
     await _cancelSubscriptions();
+    await _localTaps?.cancel();
+    _localTaps = null;
     pendingRoute.dispose();
+  }
+}
+
+/// Title, body and route for a message received while the app is in the
+/// background or terminated, or null when nothing should be shown.
+///
+/// Messages with a `notification` block are displayed by Android/iOS
+/// themselves (and opened through onMessageOpenedApp / getInitialMessage).
+/// Data-only messages are shown only when they carry a `title` or `body`
+/// data field; the route is validated like any other.
+@visibleForTesting
+({String? title, String? body, String? route})? backgroundNotificationContent(
+  Map<String, dynamic> data, {
+  required bool hasNotification,
+}) {
+  if (hasNotification) return null;
+  final title = data['title'];
+  final body = data['body'];
+  final hasTitle = title is String && title.trim().isNotEmpty;
+  final hasBody = body is String && body.trim().isNotEmpty;
+  if (!hasTitle && !hasBody) return null;
+  return (
+    title: hasTitle ? title : null,
+    body: hasBody ? body : null,
+    route: PushNotificationService.routeFor(data),
+  );
+}
+
+/// FCM handler for messages that arrive while the app is in the background
+/// or terminated. Runs in a separate isolate: keep it small and do not use
+/// app state. Registered in main.dart.
+@pragma('vm:entry-point')
+Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  final content = backgroundNotificationContent(
+    message.data,
+    hasNotification: message.notification != null,
+  );
+  if (content == null) return;
+  try {
+    final local = LocalNotifications();
+    await local.ensureInitialized();
+    await PushNotificationService.createPushChannel(local.plugin);
+    await local.plugin.show(
+      // Stable per message, so a redelivered message replaces itself.
+      (message.messageId ?? '${content.title}${content.body}').hashCode &
+          0x7fffffff,
+      content.title,
+      content.body,
+      PushNotificationService.pushDetails,
+      payload: content.route,
+    );
+  } catch (error) {
+    debugPrint('Background notification could not be shown: $error');
   }
 }

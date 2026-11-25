@@ -6,6 +6,7 @@ import '../../core/widgets/shelf_widgets.dart';
 import '../../domain/media_entry.dart';
 import '../../domain/social_models.dart';
 import '../../providers/social_providers.dart';
+import '../account/account_widgets.dart';
 import 'social_widgets.dart';
 
 /// Someone's public profile: follow button, counts, and their public shelf.
@@ -26,10 +27,10 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
       ..invalidate(userProfileProvider(widget.uid))
       ..invalidate(followStatsProvider(widget.uid))
       ..invalidate(isFollowingProvider(widget.uid))
-      ..invalidate(publicShelfProvider(widget.uid));
+      ..invalidate(publicShelfPagesProvider(widget.uid));
     await ref
-        .read(publicShelfProvider(widget.uid).future)
-        .catchError((Object _) => const <PublicMediaEntry>[]);
+        .read(publicShelfPagesProvider(widget.uid).future)
+        .then<void>((_) {}, onError: (Object _) {});
   }
 
   @override
@@ -156,6 +157,12 @@ class _FollowButtonState extends ConsumerState<_FollowButton> {
   bool _busy = false;
 
   Future<void> _toggle(bool follow) async {
+    // Unfollowing is always allowed; following needs a verified email.
+    if (follow &&
+        !await ensureVerifiedEmail(context, action: 'follow people')) {
+      return;
+    }
+    if (!mounted) return;
     setState(() => _busy = true);
     try {
       await setFollowing(ref, widget.uid, follow);
@@ -211,7 +218,7 @@ class _PublicShelf extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final isMe = ref.watch(socialRepositoryProvider).currentUid == profile.uid;
     return ref
-        .watch(publicShelfProvider(profile.uid))
+        .watch(publicShelfPagesProvider(profile.uid))
         .when(
           loading: () => const Padding(
             padding: EdgeInsets.all(24),
@@ -219,13 +226,17 @@ class _PublicShelf extends ConsumerWidget {
           ),
           error: (_, _) => LoadingFailure(
             message: 'The public shelf could not be loaded.',
-            onRetry: () => ref.invalidate(publicShelfProvider(profile.uid)),
+            onRetry: () =>
+                ref.invalidate(publicShelfPagesProvider(profile.uid)),
           ),
-          data: (entries) {
+          data: (shelf) {
+            final entries = shelf.entries;
             final shown = type == null
                 ? entries
                 : entries.where((e) => e.type == type).toList();
+            final more = _LoadMore(uid: profile.uid, shelf: shelf);
             if (shown.isEmpty) {
+              if (shelf.hasMore) return more;
               return EmptyState(
                 title: entries.isEmpty
                     ? 'No public items yet'
@@ -243,10 +254,49 @@ class _PublicShelf extends ConsumerWidget {
                     padding: const EdgeInsets.only(bottom: 10),
                     child: PublicEntryTile(entry: entry),
                   ),
+                more,
               ],
             );
           },
         );
+  }
+}
+
+/// "Load more" under a public shelf that has further pages.
+class _LoadMore extends ConsumerWidget {
+  const _LoadMore({required this.uid, required this.shelf});
+
+  final String uid;
+  final PublicShelfState shelf;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!shelf.hasMore) return const SizedBox.shrink();
+    if (shelf.loadingMore) {
+      return const Padding(
+        padding: EdgeInsets.all(12),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    return Column(
+      children: [
+        if (shelf.loadMoreFailed)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 4),
+            child: Text('More items could not be loaded.'),
+          ),
+        TextButton.icon(
+          onPressed: () =>
+              ref.read(publicShelfPagesProvider(uid).notifier).loadMore(),
+          icon: Icon(
+            shelf.loadMoreFailed
+                ? Icons.refresh_rounded
+                : Icons.expand_more_rounded,
+          ),
+          label: Text(shelf.loadMoreFailed ? 'Try again' : 'Load more'),
+        ),
+      ],
+    );
   }
 }
 

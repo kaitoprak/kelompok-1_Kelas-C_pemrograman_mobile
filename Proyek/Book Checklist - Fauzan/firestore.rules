@@ -9,11 +9,106 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == userId;
     }
 
-    match /users/{userId} {
-      allow read, write: if isOwner(userId);
+    // Email verified, as stated by the ID token (refreshed by the app right
+    // after verification; see AuthRepository.reloadEmailVerified). Required
+    // to create or change a public identity: profile, username and follows.
+    // Never required to read, to use the private shelf, to unfollow or to
+    // delete one's own data, so unverified accounts keep their shelf and can
+    // always delete everything. public_media is deliberately not gated: it is
+    // written in the same batch as the private shelf (see README).
+    function verified() {
+      return signedIn() && request.auth.token.email_verified == true;
+    }
 
+    // ---- Private shelf: users/{uid}/media/{entryId} -------------------------
+    // Must match MediaEntry.toMap() in lib/domain/media_entry.dart (minus
+    // 'id', which is the document id). Dates are epoch milliseconds.
+    function mediaFields() {
+      return [
+        'type', 'title', 'creator', 'image_path', 'image_url', 'genre',
+        'release_year', 'total_pages', 'pages_read', 'duration_minutes',
+        'synopsis', 'total_seasons', 'total_episodes', 'current_season',
+        'current_episode', 'status', 'rating', 'notes', 'visibility',
+        'started_at', 'completed_at', 'created_at', 'updated_at'
+      ];
+    }
+
+    function isText(value, maxSize) {
+      return value is string && value.size() <= maxSize;
+    }
+
+    function isNonNegativeInt(value) {
+      return value is int && value >= 0;
+    }
+
+    function isOptionalInt(value) {
+      return value == null || value is int;
+    }
+
+    function validMediaData() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(mediaFields()) &&
+        data.keys().hasAll(mediaFields()) &&
+        data.type in ['book', 'movie', 'series'] &&
+        data.title is string &&
+        data.title.size() > 0 &&
+        data.title.size() <= 500 &&
+        isText(data.creator, 500) &&
+        // A cover: a local file path, a data: URI (web) or a Firebase
+        // Storage download URL. Bounded by the 1 MiB document limit anyway.
+        (data.image_path == null || data.image_path is string) &&
+        isText(data.image_url, 4096) &&
+        isText(data.genre, 1000) &&
+        isOptionalInt(data.release_year) &&
+        isNonNegativeInt(data.total_pages) &&
+        isNonNegativeInt(data.pages_read) &&
+        isNonNegativeInt(data.duration_minutes) &&
+        isText(data.synopsis, 20000) &&
+        isNonNegativeInt(data.total_seasons) &&
+        isNonNegativeInt(data.total_episodes) &&
+        isNonNegativeInt(data.current_season) &&
+        isNonNegativeInt(data.current_episode) &&
+        data.status in [
+          'wantToRead', 'currentlyReading', 'wantToWatch', 'watching',
+          'completed', 'paused', 'onHold', 'dropped'
+        ] &&
+        (data.rating == null ||
+          (data.rating is number && data.rating >= 0 && data.rating <= 5)) &&
+        isText(data.notes, 20000) &&
+        data.visibility in ['private', 'public'] &&
+        isOptionalInt(data.started_at) &&
+        isOptionalInt(data.completed_at) &&
+        data.created_at is int &&
+        data.updated_at is int;
+    }
+
+    // An entry keeps its media type and creation time. Older documents that
+    // lack a valid value may get one, so they stay editable.
+    function keepsImmutableMediaFields() {
+      let before = resource.data;
+      let after = request.resource.data;
+      return (!('type' in before) ||
+          !(before.type in ['book', 'movie', 'series']) ||
+          after.type == before.type) &&
+        (!('created_at' in before) ||
+          !(before.created_at is int) ||
+          after.created_at == before.created_at);
+    }
+
+    match /users/{userId} {
+      // The app never writes this parent document; the owner may only read
+      // it or delete it (account deletion cleans it up if it exists).
+      allow read, delete: if isOwner(userId);
+      allow create, update: if false;
+
+      // The owner is the {userId} in the path, so an entry cannot be moved
+      // to another account: writes are only allowed under your own uid.
       match /media/{entryId} {
-        allow read, write: if isOwner(userId);
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId) && validMediaData();
+        allow update: if isOwner(userId) &&
+          validMediaData() &&
+          keepsImmutableMediaFields();
       }
 
       // Push notification device tokens (see push_notification_service.dart).
@@ -47,6 +142,7 @@ service cloud.firestore {
     match /profiles/{userId} {
       allow read: if signedIn();
       allow create, update: if isOwner(userId) &&
+        verified() &&
         request.resource.data.keys().hasOnly(
           ['uid', 'username', 'displayName', 'updatedAt']) &&
         request.resource.data.uid == userId &&
@@ -55,22 +151,31 @@ service cloud.firestore {
         request.resource.data.displayName.size() <= 40 &&
         request.resource.data.updatedAt == request.time &&
         getAfter(usernameDoc(request.resource.data.username)).data.uid == userId;
-      allow delete: if false;
+      // Account deletion: only the owner, and only together with releasing
+      // the username claim, so no name stays reserved by a deleted profile.
+      allow delete: if isOwner(userId) &&
+        (resource == null ||
+          !existsAfter(usernameDoc(resource.data.username)) ||
+          getAfter(usernameDoc(resource.data.username)).data.uid != userId);
     }
 
     // usernames/{username}: one document per taken name. Creating one that
     // exists is an update, which is denied, so names stay unique.
     match /usernames/{username} {
       allow read: if signedIn();
-      allow create: if signedIn() &&
+      allow create: if verified() &&
         validUsername(username) &&
         request.resource.data.keys().hasOnly(['uid']) &&
         request.resource.data.uid == request.auth.uid &&
         getAfter(profileDoc(request.auth.uid)).data.username == username;
-      // Released only when the owner switches to another name.
+      // Released only by its owner, when they switch to another name or
+      // delete their profile. Deleting a name that does not exist is a
+      // harmless no-op, so account deletion can be retried safely.
       allow delete: if signedIn() &&
-        resource.data.uid == request.auth.uid &&
-        getAfter(profileDoc(request.auth.uid)).data.username != username;
+        (resource == null ||
+          (resource.data.uid == request.auth.uid &&
+            (!existsAfter(profileDoc(request.auth.uid)) ||
+              getAfter(profileDoc(request.auth.uid)).data.username != username)));
       allow update: if false;
     }
 
@@ -78,7 +183,7 @@ service cloud.firestore {
     // only follow / unfollow as yourself, and only people with a profile.
     match /follows/{followId} {
       allow read: if signedIn();
-      allow create: if signedIn() &&
+      allow create: if verified() &&
         request.resource.data.keys().hasOnly(
           ['followerId', 'followeeId', 'createdAt']) &&
         request.resource.data.followerId == request.auth.uid &&
@@ -88,46 +193,72 @@ service cloud.firestore {
         request.resource.data.createdAt == request.time &&
         exists(profileDoc(request.resource.data.followeeId));
       allow update: if false;
+      // The follower may unfollow. The followee may remove a follow only
+      // once their own profile is deleted, i.e. while deleting their account
+      // (AccountDeletionService deletes the profile first). Nobody else can.
       allow delete: if signedIn() &&
-        followId.matches('^' + request.auth.uid + '_.+$') &&
-        (resource == null || resource.data.followerId == request.auth.uid);
+        ((followId.matches('^' + request.auth.uid + '_.+$') &&
+            (resource == null || resource.data.followerId == request.auth.uid)) ||
+          (resource != null &&
+            resource.data.followeeId == request.auth.uid &&
+            !exists(profileDoc(request.auth.uid))));
+    }
+
+    // ---- Public copies of shelf entries -------------------------------------
+    // Written by FirestoreMediaRepository.save() / _publicCopy() in
+    // lib/data/firestore_media_repository.dart. The document id is
+    // {ownerUid}_{entryId}, where entryId is the auto-generated id of
+    // users/{ownerUid}/media/{entryId}.
+    function publicMediaFields() {
+      return [
+        'owner_id', 'type', 'title', 'creator', 'image_url', 'genre',
+        'release_year', 'duration_minutes', 'synopsis',
+        'total_seasons', 'total_episodes', 'shared_at'
+      ];
+    }
+
+    // The key must start with the caller's own uid, so nobody can claim
+    // (and thereby block) an id in someone else's namespace.
+    function ownsPublicKey(entryKey) {
+      return entryKey.matches('^' + request.auth.uid + '_[A-Za-z0-9]{1,128}$');
+    }
+
+    function isCount(value) {
+      return value is int && value >= 0;
+    }
+
+    function validPublicMediaData() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(publicMediaFields()) &&
+        data.keys().hasAll(publicMediaFields()) &&
+        data.owner_id == request.auth.uid &&
+        data.type in ['book', 'movie', 'series'] &&
+        data.title is string &&
+        data.title.size() > 0 &&
+        data.title.size() <= 250 &&
+        data.creator is string &&
+        data.image_url is string &&
+        data.genre is string &&
+        (data.release_year == null || data.release_year is int) &&
+        isCount(data.duration_minutes) &&
+        data.synopsis is string &&
+        data.synopsis.size() <= 5000 &&
+        isCount(data.total_seasons) &&
+        isCount(data.total_episodes) &&
+        // Only FieldValue.serverTimestamp() satisfies this, so the share
+        // time cannot be backdated or pushed into the future.
+        data.shared_at == request.time;
     }
 
     match /public_media/{entryKey} {
       allow read: if signedIn();
       allow create: if signedIn() &&
-        request.resource.data.keys().hasOnly([
-          'owner_id', 'type', 'title', 'creator', 'image_url', 'genre',
-          'release_year', 'duration_minutes', 'synopsis',
-          'total_seasons', 'total_episodes', 'shared_at'
-        ]) &&
-        request.resource.data.owner_id == request.auth.uid &&
-        request.resource.data.type in ['book', 'movie', 'series'] &&
-        request.resource.data.title is string &&
-        request.resource.data.title.size() > 0 &&
-        request.resource.data.title.size() <= 250 &&
-        request.resource.data.creator is string &&
-        request.resource.data.image_url is string &&
-        request.resource.data.genre is string &&
-        request.resource.data.synopsis is string &&
-        request.resource.data.synopsis.size() <= 5000;
+        ownsPublicKey(entryKey) &&
+        validPublicMediaData();
       allow update: if signedIn() &&
+        ownsPublicKey(entryKey) &&
         resource.data.owner_id == request.auth.uid &&
-        request.resource.data.owner_id == request.auth.uid &&
-        request.resource.data.keys().hasOnly([
-          'owner_id', 'type', 'title', 'creator', 'image_url', 'genre',
-          'release_year', 'duration_minutes', 'synopsis',
-          'total_seasons', 'total_episodes', 'shared_at'
-        ]) &&
-        request.resource.data.type in ['book', 'movie', 'series'] &&
-        request.resource.data.title is string &&
-        request.resource.data.title.size() > 0 &&
-        request.resource.data.title.size() <= 250 &&
-        request.resource.data.creator is string &&
-        request.resource.data.image_url is string &&
-        request.resource.data.genre is string &&
-        request.resource.data.synopsis is string &&
-        request.resource.data.synopsis.size() <= 5000;
+        validPublicMediaData();
       // Deleting a copy that does not exist is a harmless no-op (resource is
       // null then); only the owner may delete an existing one.
       allow delete: if signedIn() &&

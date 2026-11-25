@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -28,6 +30,9 @@ class _PushRouteListenerState extends ConsumerState<PushRouteListener> {
     super.initState();
     _service = ref.read(pushNotificationServiceProvider);
     _service.pendingRoute.addListener(_handlePendingRoute);
+    // Taps on local notifications (foreground pushes, daily reminder),
+    // whether or not push registration succeeds.
+    unawaited(_service.startLocalTapRouting());
     // A notification that launched the app may already be waiting.
     WidgetsBinding.instance.addPostFrameCallback((_) => _handlePendingRoute());
   }

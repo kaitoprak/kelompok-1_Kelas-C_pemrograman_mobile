@@ -47,10 +47,28 @@ class MediaCover extends StatelessWidget {
     );
 
     Widget image;
-    final localProvider = imagePath == null
+    final path = imagePath;
+    // A cover uploaded to Firebase Storage is stored as its download URL.
+    // CachedNetworkImage keeps it on disk, so it still shows offline once
+    // it has been loaded.
+    final uploadedUrl =
+        path != null &&
+            (path.startsWith('https://') || path.startsWith('http://'))
+        ? path
+        : null;
+    final localProvider = path == null || uploadedUrl != null
         ? null
-        : localImageProvider(imagePath!);
-    if (localProvider != null) {
+        : localImageProvider(path);
+    if (uploadedUrl != null) {
+      image = CachedNetworkImage(
+        imageUrl: uploadedUrl,
+        width: width,
+        height: height,
+        fit: BoxFit.cover,
+        placeholder: (context, url) => fallback(),
+        errorWidget: (context, url, error) => fallback(),
+      );
+    } else if (localProvider != null) {
       image = Image(
         image: localProvider,
         width: width,

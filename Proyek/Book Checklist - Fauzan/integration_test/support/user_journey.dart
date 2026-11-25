@@ -39,6 +39,11 @@ class FakeUser extends Fake implements User {
 
   @override
   String? get email => 'e2e-reader@example.test';
+
+  /// A verified account, so the journey can use social features (they are
+  /// gated on email verification; see EmailVerificationController).
+  @override
+  bool get emailVerified => true;
 }
 
 /// Keeps the shelf in memory instead of Firestore.

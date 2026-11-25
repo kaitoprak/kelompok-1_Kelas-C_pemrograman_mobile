@@ -12,6 +12,7 @@ erDiagram
     FIREBASE_USER ||--o{ FOLLOW : "follower"
     FIREBASE_USER ||--o{ FOLLOW : "followee"
     FIREBASE_USER ||--o| USERNAME_CLAIM : "mengklaim"
+    FIREBASE_USER ||--o{ DEVICE_TOKEN : "menerima push di"
     USERNAME_CLAIM ||--|| USER_PROFILE : "identitas username"
     MEDIA_ENTRY o|--o| PUBLIC_MEDIA_ENTRY : "disinkronkan saat public"
 
@@ -38,7 +39,7 @@ erDiagram
         string type "book atau movie atau series"
         string title "Judul"
         string creator "Penulis, sutradara, atau pembuat"
-        string image_path "Path gambar lokal"
+        string image_path "Cover: path lokal, data URI, atau URL Storage"
         string image_url "URL gambar"
         string genre "Genre"
         integer release_year "Tahun rilis"
@@ -74,6 +75,12 @@ erDiagram
         integer total_seasons "Total musim"
         integer total_episodes "Total episode"
         timestamp shared_at "Waktu dibagikan"
+    }
+
+    DEVICE_TOKEN {
+        string token PK "Dokumen users/{uid}/devices/{token}"
+        string platform "android atau iOS"
+        timestamp updatedAt "Waktu server saat disimpan"
     }
 
     FOLLOW {
@@ -128,6 +135,7 @@ erDiagram
 | Rak pribadi | `users/{uid}/media/{entryId}` |
 | Rak publik | `public_media/{uid_entryId}` |
 | Relasi follow | `follows/{followerId_followeeId}` |
+| Token push perangkat | `users/{uid}/devices/{token}` |
 
 ## Catatan Relasi
 
@@ -139,3 +147,23 @@ erDiagram
   pengguna: satu pengguna dapat mengikuti dan diikuti oleh banyak pengguna.
 - `USERNAME_CLAIM` memastikan satu username hanya terhubung dengan satu UID.
 - Pemindahan database lama ke Firestore tidak dilakukan otomatis.
+- Saat fitur Storage aktif, file cover disimpan di Firebase Storage pada
+  `users/{uid}/covers/{id}.{jpg|png|webp}`, dan `image_path` berisi download
+  URL-nya.
+- Menghapus akun menghapus semua entitas milik pengguna di atas (lihat
+  README "Hapus akun"); follow dari dan ke pengguna itu ikut terhapus.
+- `DEVICE_TOKEN` hanya bisa dibaca dan ditulis pemiliknya; dihapus saat sign
+  out dan saat hapus akun.
+
+## Penyimpanan Lokal Perangkat
+
+Selain Firestore, aplikasi menyimpan sedikit data di perangkat
+(`SharedPreferences`), bukan bagian dari database:
+
+| Key | Isi | Cakupan |
+|---|---|---|
+| `theme_mode` | Tema gelap/terang/sistem | Seluruh perangkat |
+| `profile_name.<uid>` | Nama tampilan cadangan | Per akun |
+| `daily_reminder_time.<uid>` | Jam pengingat harian (`HH:mm`) | Per akun |
+
+Cache Firestore offline dan cache gambar dikelola oleh SDK masing-masing.

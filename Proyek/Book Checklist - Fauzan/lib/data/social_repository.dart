@@ -3,6 +3,27 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import '../domain/social_models.dart';
 
+/// Where the next page of a public shelf starts. Opaque to callers.
+class PublicShelfCursor {
+  const PublicShelfCursor(this.position);
+
+  /// The last document of the previous page (Firestore), or an offset
+  /// (test fakes).
+  final Object position;
+}
+
+/// One page of a public shelf.
+class PublicShelfPage {
+  const PublicShelfPage(this.entries, {this.next});
+
+  static const defaultSize = 30;
+
+  final List<PublicMediaEntry> entries;
+
+  /// Null when this was the last page.
+  final PublicShelfCursor? next;
+}
+
 /// Thrown when someone else already owns the requested username.
 class UsernameTakenException implements Exception {
   const UsernameTakenException(this.username);
@@ -41,6 +62,14 @@ abstract interface class SocialRepository {
 
   /// Public entries shared by [uid], newest first.
   Future<List<PublicMediaEntry>> publicShelf(String uid);
+
+  /// One page of [uid]'s public entries, newest `shared_at` first. Pass the
+  /// previous page's [PublicShelfPage.next] as [after] for the next page.
+  Future<PublicShelfPage> publicShelfPage(
+    String uid, {
+    PublicShelfCursor? after,
+    int pageSize = PublicShelfPage.defaultSize,
+  });
 
   /// Newest public entries from people the signed-in user follows.
   Future<List<FeedItem>> followingFeed({int limit = 10});
@@ -222,12 +251,49 @@ class FirestoreSocialRepository implements SocialRepository {
 
   @override
   Future<List<PublicMediaEntry>> publicShelf(String uid) async {
-    final snapshot = await _publicMedia
+    final docs = await _newestPublicMedia(
+      _publicMedia.where('owner_id', isEqualTo: uid),
+      _listLimit,
+    );
+    return _parseAndSort(docs);
+  }
+
+  @override
+  Future<PublicShelfPage> publicShelfPage(
+    String uid, {
+    PublicShelfCursor? after,
+    int pageSize = PublicShelfPage.defaultSize,
+  }) async {
+    // Cursor pagination on (shared_at, document id): startAfterDocument
+    // continues exactly after the last document of the previous page, so
+    // no item is repeated. An entry re-shared (moved to the top) after the
+    // first page was loaded shows up on the next refresh.
+    var query = _publicMedia
         .where('owner_id', isEqualTo: uid)
-        .limit(_listLimit)
-        .get();
-    // Sorted here rather than with orderBy, so no composite index is needed.
-    return _parseAndSort(snapshot.docs);
+        .orderBy('shared_at', descending: true);
+    final cursor = after?.position;
+    if (cursor is DocumentSnapshot<Map<String, dynamic>>) {
+      query = query.startAfterDocument(cursor);
+    }
+    try {
+      final snapshot = await query.limit(pageSize).get();
+      final docs = snapshot.docs;
+      return PublicShelfPage(
+        _parseAndSort(docs),
+        next: docs.length < pageSize ? null : PublicShelfCursor(docs.last),
+      );
+    } on FirebaseException catch (error) {
+      if (error.code != 'failed-precondition') rethrow;
+      // The composite index is not deployed yet: one unordered page, like
+      // the old query, and no further pages (an unordered query cannot be
+      // continued reliably).
+      if (after != null) return const PublicShelfPage([]);
+      final snapshot = await _publicMedia
+          .where('owner_id', isEqualTo: uid)
+          .limit(_listLimit)
+          .get();
+      return PublicShelfPage(_parseAndSort(snapshot.docs));
+    }
   }
 
   @override
@@ -236,11 +302,13 @@ class FirestoreSocialRepository implements SocialRepository {
     if (followed.isEmpty) return const [];
     final entries = <PublicMediaEntry>[];
     for (final chunk in chunked(followed, _inLimit)) {
-      final snapshot = await _publicMedia
-          .where('owner_id', whereIn: chunk)
-          .limit(_listLimit)
-          .get();
-      entries.addAll(_parseAndSort(snapshot.docs));
+      // Each chunk only needs its own newest [limit] entries: the overall
+      // newest [limit] are among them.
+      final docs = await _newestPublicMedia(
+        _publicMedia.where('owner_id', whereIn: chunk),
+        limit,
+      );
+      entries.addAll(_parseAndSort(docs));
     }
     entries.sort(_newestFirst);
     final newest = entries.take(limit).toList();
@@ -255,6 +323,31 @@ class FirestoreSocialRepository implements SocialRepository {
         if (owners[entry.ownerId] case final owner?)
           FeedItem(entry: entry, owner: owner),
     ];
+  }
+
+  /// The newest [limit] public entries matching [query], newest first.
+  ///
+  /// Uses the composite index `public_media (owner_id ASC, shared_at DESC)`
+  /// from firestore.indexes.json. Until that index is deployed Firestore
+  /// answers `failed-precondition`; the old unordered query is used then, so
+  /// the app keeps working (with an arbitrary subset beyond [limit]).
+  /// Every public copy has `shared_at` (a server timestamp the rules
+  /// require), so ordering by it drops no document.
+  Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>> _newestPublicMedia(
+    Query<Map<String, dynamic>> query,
+    int limit,
+  ) async {
+    try {
+      final snapshot = await query
+          .orderBy('shared_at', descending: true)
+          .limit(limit)
+          .get();
+      return snapshot.docs;
+    } on FirebaseException catch (error) {
+      if (error.code != 'failed-precondition') rethrow;
+      final snapshot = await query.limit(_listLimit).get();
+      return snapshot.docs;
+    }
   }
 
   static List<PublicMediaEntry> _parseAndSort(

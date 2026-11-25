@@ -1,0 +1,102 @@
+# CI for MyShelf (Proyek/Book Checklist - Fauzan).
+#
+# Runs on every push and pull request that touches the project. It needs no
+# secrets, no signing keystore and no production credentials, and it never
+# deploys: security rules are tested on the local Firebase emulators with a
+# demo- project id, which cannot reach a real Firebase project.
+name: MyShelf CI
+
+on:
+  push:
+    paths:
+      - "Proyek/Book Checklist - Fauzan/**"
+      - ".github/workflows/myshelf-ci.yml"
+  pull_request:
+    paths:
+      - "Proyek/Book Checklist - Fauzan/**"
+      - ".github/workflows/myshelf-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: myshelf-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Keep in sync with the README "Prasyarat" section.
+  FLUTTER_VERSION: "3.47.2"
+  NODE_VERSION: "24"
+  JAVA_VERSION: "21"
+  FIREBASE_TOOLS_VERSION: "15.37.0"
+
+defaults:
+  run:
+    working-directory: "Proyek/Book Checklist - Fauzan"
+
+jobs:
+  flutter:
+    name: Flutter (config, format, analyze, test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Configuration and secret checks
+        run: bash tool/ci/check_config.sh
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: System libraries for the SQLite unit tests
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+
+      - name: Resolve dependencies (must match pubspec.lock)
+        run: flutter pub get --enforce-lockfile
+
+      - name: CI configuration validation
+        run: dart run tool/ci/validate_ci.dart
+
+      - name: Formatting
+        run: dart format --output=none --set-exit-if-changed lib test integration_test tool
+
+      - name: Static analysis
+        run: flutter analyze
+
+      - name: Unit and widget tests
+        run: flutter test
+
+  rules:
+    name: Security rules (Firebase emulators)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: "Proyek/Book Checklist - Fauzan/firestore-tests/package-lock.json"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Install test dependencies
+        run: npm ci --prefix firestore-tests
+
+      - name: Firestore and Storage rules tests
+        run: >-
+          npx --yes firebase-tools@${{ env.FIREBASE_TOOLS_VERSION }}
+          emulators:exec --project demo-myshelf-rules --only firestore,storage
+          "npm test --prefix firestore-tests"

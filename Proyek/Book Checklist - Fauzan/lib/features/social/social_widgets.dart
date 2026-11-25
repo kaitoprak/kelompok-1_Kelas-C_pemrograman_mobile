@@ -10,6 +10,7 @@ import '../../domain/media_entry.dart';
 import '../../domain/social_models.dart';
 import '../../providers/app_providers.dart';
 import '../../providers/social_providers.dart';
+import '../account/account_widgets.dart';
 
 class UserAvatar extends StatelessWidget {
   const UserAvatar({super.key, required this.profile, this.radius = 22});
@@ -218,11 +219,18 @@ Future<UserProfile?> showProfileEditor(
   BuildContext context, {
   UserProfile? current,
   String suggestedName = '',
-}) => showDialog<UserProfile>(
-  context: context,
-  builder: (_) =>
-      _ProfileEditorDialog(current: current, suggestedName: suggestedName),
-);
+}) async {
+  final allowed = await ensureVerifiedEmail(
+    context,
+    action: current == null ? 'create a public profile' : 'edit your profile',
+  );
+  if (!allowed || !context.mounted) return null;
+  return showDialog<UserProfile>(
+    context: context,
+    builder: (_) =>
+        _ProfileEditorDialog(current: current, suggestedName: suggestedName),
+  );
+}
 
 class _ProfileEditorDialog extends ConsumerStatefulWidget {
   const _ProfileEditorDialog({this.current, required this.suggestedName});

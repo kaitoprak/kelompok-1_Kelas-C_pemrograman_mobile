@@ -2,13 +2,16 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:sqflite/sqflite.dart' show databaseFactory;
 import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart'
     show databaseFactoryFfiWeb;
 
 import 'app.dart';
+import 'data/push_notification_service.dart';
 import 'firebase_options.dart';
 
 void main() {
@@ -49,6 +52,12 @@ class _FirebaseBootstrapState extends State<FirebaseBootstrap> {
             : Firebase.initializeApp(
                 options: DefaultFirebaseOptions.currentPlatform,
               ));
+    await _activateAppCheck();
+    if (PushNotificationService.isSupported) {
+      // Data-only pushes that arrive while the app is in the background or
+      // terminated (see firebaseMessagingBackgroundHandler).
+      FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+    }
     if (_authEmulator.isNotEmpty) {
       final address = _parseEmulatorAddress(_authEmulator);
       await FirebaseAuth.instance.useAuthEmulator(address.$1, address.$2);
@@ -107,6 +116,50 @@ class _FirebaseBootstrapState extends State<FirebaseBootstrap> {
       return const ProviderScope(child: MyShelfApp());
     },
   );
+}
+
+/// App Check (see README "App Check"). On by default so the Firebase
+/// Console can show how many requests come from genuine apps *before*
+/// enforcement is switched on there; it never blocks anything by itself.
+/// `--dart-define=APP_CHECK=false` turns it off.
+const _appCheckEnabled = bool.fromEnvironment('APP_CHECK', defaultValue: true);
+
+/// reCAPTCHA v3 site key for web builds (public); App Check is skipped on
+/// the web without it.
+const _appCheckWebSiteKey = String.fromEnvironment(
+  'APP_CHECK_WEB_RECAPTCHA_SITE_KEY',
+);
+
+Future<void> _activateAppCheck() async {
+  if (!_appCheckEnabled) return;
+  try {
+    if (kIsWeb) {
+      if (_appCheckWebSiteKey.isEmpty) return;
+      await FirebaseAppCheck.instance.activate(
+        providerWeb: ReCaptchaV3Provider(_appCheckWebSiteKey),
+      );
+      return;
+    }
+    if (defaultTargetPlatform != TargetPlatform.android &&
+        defaultTargetPlatform != TargetPlatform.iOS) {
+      return;
+    }
+    // Debug builds use the debug provider: it prints a debug token to the
+    // log, which a developer registers in the Firebase Console. No token is
+    // ever stored in the code. Release and profile builds attest with Play
+    // Integrity (Android) or App Attest, falling back to DeviceCheck (iOS).
+    await FirebaseAppCheck.instance.activate(
+      providerAndroid: kDebugMode
+          ? const AndroidDebugProvider()
+          : const AndroidPlayIntegrityProvider(),
+      providerApple: kDebugMode
+          ? const AppleDebugProvider()
+          : const AppleAppAttestWithDeviceCheckFallbackProvider(),
+    );
+  } catch (error) {
+    // Without enforcement the app keeps working; only the metrics suffer.
+    debugPrint('App Check could not be activated: $error');
+  }
 }
 
 (String, int) _parseEmulatorAddress(String value) {

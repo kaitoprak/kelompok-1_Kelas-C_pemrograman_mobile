@@ -42,11 +42,6 @@ final followingProvider = FutureProvider.autoDispose
       (ref, uid) => ref.watch(socialRepositoryProvider).following(uid),
     );
 
-final publicShelfProvider = FutureProvider.autoDispose
-    .family<List<PublicMediaEntry>, String>(
-      (ref, uid) => ref.watch(socialRepositoryProvider).publicShelf(uid),
-    );
-
 final followingFeedProvider = FutureProvider.autoDispose<List<FeedItem>>((ref) {
   final user = ref.watch(authStateProvider).asData?.value;
   if (user == null) return Future.value(const []);
@@ -67,5 +62,79 @@ Future<void> setFollowing(WidgetRef ref, String uid, bool follow) async {
     ref
       ..invalidate(followStatsProvider(me))
       ..invalidate(followingProvider(me));
+  }
+}
+
+/// A public shelf loaded page by page (see [SocialRepository.publicShelfPage]).
+class PublicShelfState {
+  const PublicShelfState({
+    required this.entries,
+    this.next,
+    this.loadingMore = false,
+    this.loadMoreFailed = false,
+  });
+
+  final List<PublicMediaEntry> entries;
+  final PublicShelfCursor? next;
+  final bool loadingMore;
+  final bool loadMoreFailed;
+
+  bool get hasMore => next != null;
+}
+
+final publicShelfPagesProvider = AsyncNotifierProvider.autoDispose
+    .family<PublicShelfController, PublicShelfState, String>(
+      PublicShelfController.new,
+    );
+
+/// Loads the first page on build; [loadMore] appends the next one. Refresh
+/// with `ref.invalidate(publicShelfPagesProvider(uid))`.
+class PublicShelfController extends AsyncNotifier<PublicShelfState> {
+  PublicShelfController(this.uid);
+
+  final String uid;
+
+  @override
+  Future<PublicShelfState> build() async {
+    final page = await ref.watch(socialRepositoryProvider).publicShelfPage(uid);
+    return PublicShelfState(entries: page.entries, next: page.next);
+  }
+
+  /// Appends the next page. Entries already shown are not repeated, even if
+  /// the shelf changed meanwhile. Does nothing while loading or at the end.
+  Future<void> loadMore() async {
+    final current = state.asData?.value;
+    if (current == null || !current.hasMore || current.loadingMore) return;
+    state = AsyncData(
+      PublicShelfState(
+        entries: current.entries,
+        next: current.next,
+        loadingMore: true,
+      ),
+    );
+    try {
+      final page = await ref
+          .read(socialRepositoryProvider)
+          .publicShelfPage(uid, after: current.next);
+      final seen = {for (final entry in current.entries) entry.id};
+      state = AsyncData(
+        PublicShelfState(
+          entries: [
+            ...current.entries,
+            for (final entry in page.entries)
+              if (seen.add(entry.id)) entry,
+          ],
+          next: page.next,
+        ),
+      );
+    } catch (_) {
+      state = AsyncData(
+        PublicShelfState(
+          entries: current.entries,
+          next: current.next,
+          loadMoreFailed: true,
+        ),
+      );
+    }
   }
 }

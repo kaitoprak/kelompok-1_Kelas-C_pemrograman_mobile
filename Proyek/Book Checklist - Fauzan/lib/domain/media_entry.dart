@@ -243,6 +243,90 @@ class MediaEntry {
     updatedAt: _date(map['updated_at']) ?? DateTime.now(),
   );
 
+  /// Why [map] cannot be read as a [MediaEntry], or null when it can.
+  ///
+  /// Mirrors what [MediaEntry.fromMap] accepts: `type`, `title` and `status`
+  /// are required; other fields may be missing or null (defaults apply) but
+  /// must have the right type when present. The message names the field,
+  /// never its value, so it is safe to log.
+  static String? problemIn(Map<String, Object?> map) {
+    String? enumProblem(String field, Iterable<Enum> values) {
+      final value = map[field];
+      if (value == null) return "field '$field' is missing or null";
+      if (value is! String) return "field '$field' has the wrong type";
+      if (!values.any((candidate) => candidate.name == value)) {
+        return "field '$field' has an unknown value";
+      }
+      return null;
+    }
+
+    final requiredProblem =
+        enumProblem('type', MediaType.values) ??
+        enumProblem('status', MediaStatus.values);
+    if (requiredProblem != null) return requiredProblem;
+
+    final title = map['title'];
+    if (title == null) return "field 'title' is missing or null";
+    if (title is! String) return "field 'title' has the wrong type";
+    if (title.trim().isEmpty) return "field 'title' is empty";
+
+    for (final field in _optionalTextFields) {
+      final value = map[field];
+      if (value != null && value is! String) {
+        return "field '$field' has the wrong type";
+      }
+    }
+    final visibility = map['visibility'];
+    if (visibility != null &&
+        !MediaVisibility.values.any((value) => value.name == visibility)) {
+      return "field 'visibility' has an unknown value";
+    }
+    for (final field in _optionalIntFields) {
+      final value = map[field];
+      if (value != null && value is! int) {
+        return "field '$field' has the wrong type";
+      }
+    }
+    final rating = map['rating'];
+    if (rating != null && rating is! num) {
+      return "field 'rating' has the wrong type";
+    }
+    for (final field in _dateFields) {
+      final value = map[field];
+      if (value != null && value is! int && value is! String) {
+        return "field '$field' has the wrong type";
+      }
+    }
+    return null;
+  }
+
+  static const _optionalTextFields = [
+    'creator',
+    'image_path',
+    'image_url',
+    'genre',
+    'synopsis',
+    'notes',
+  ];
+
+  static const _optionalIntFields = [
+    'release_year',
+    'total_pages',
+    'pages_read',
+    'duration_minutes',
+    'total_seasons',
+    'total_episodes',
+    'current_season',
+    'current_episode',
+  ];
+
+  static const _dateFields = [
+    'started_at',
+    'completed_at',
+    'created_at',
+    'updated_at',
+  ];
+
   static DateTime? _date(Object? value) => value is int
       ? DateTime.fromMillisecondsSinceEpoch(value)
       : value is String
