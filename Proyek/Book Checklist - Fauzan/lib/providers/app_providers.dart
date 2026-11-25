@@ -8,6 +8,7 @@ import '../data/auth_repository.dart';
 import '../data/daily_reminder_service.dart';
 import '../data/media_catalog_service.dart';
 import '../data/firestore_media_repository.dart';
+import '../data/push_notification_service.dart';
 import '../domain/media_entry.dart';
 
 final firebaseAuthProvider = Provider<FirebaseAuth>(
@@ -42,6 +43,23 @@ final mediaRepositoryProvider = Provider<FirestoreMediaRepository>(
 final dailyReminderServiceProvider = Provider<DailyReminderService>(
   (ref) => DailyReminderService(),
 );
+
+final pushNotificationServiceProvider = Provider<PushNotificationService>((
+  ref,
+) {
+  final service = PushNotificationService();
+  ref.onDispose(service.dispose);
+  return service;
+});
+
+/// Registers this device for push notifications whenever a user is signed in.
+final pushRegistrationProvider = FutureProvider<PushRegistration>((ref) {
+  final user = ref.watch(authStateProvider).asData?.value;
+  if (user == null) {
+    return const PushRegistration(PushStatus.unsupported);
+  }
+  return ref.watch(pushNotificationServiceProvider).register(user.uid);
+});
 
 final mediaEntriesProvider =
     AsyncNotifierProvider<MediaEntriesController, List<MediaEntry>>(

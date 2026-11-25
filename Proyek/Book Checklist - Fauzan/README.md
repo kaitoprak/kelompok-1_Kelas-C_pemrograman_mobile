@@ -26,6 +26,9 @@ Firebase Authentication, dan rak setiap pengguna disimpan di Cloud Firestore.
   Search → People, follow/unfollow, lihat rak publik orang lain, salin entri ke
   rak sendiri, dan feed "From people you follow" di Home. Hanya entri yang
   ditandai **Public** yang terlihat; catatan, rating, dan progres tetap privat.
+- **Push notification** (Firebase Cloud Messaging): pengumuman dari Firebase
+  Console ke semua pengguna, dan notifikasi yang bisa membuka layar tertentu
+  saat diketuk. Lihat [Push notification](#push-notification).
 - **Lainnya**: pengingat harian, backup rak ke file JSON, berbagi ringkasan rak,
   serta tema gelap, terang, atau mengikuti sistem.
 
@@ -99,6 +102,7 @@ Hasil APK ada di `build/app/outputs/flutter-apk/app-release.apk`.
 | Koleksi | Isi | Bisa dibaca oleh |
 |---|---|---|
 | `users/{uid}/media/{entryId}` | Rak pribadi lengkap | Hanya pemilik |
+| `users/{uid}/devices/{token}` | Token FCM perangkat untuk push notification | Hanya pemilik |
 | `public_media/{uid}_{entryId}` | Salinan entri Public, tanpa rating, catatan, progres, dan tanggal | Semua pengguna yang login |
 | `profiles/{uid}` | Username dan nama tampilan | Semua pengguna yang login |
 | `usernames/{username}` | Penanda username sudah dipakai (menjamin unik) | Semua pengguna yang login |
@@ -119,12 +123,62 @@ firebase deploy --only firestore:rules,firestore:indexes
 Data dari database SQLite versi lama tidak dipindahkan otomatis. Ekspor backup
 dulu sebelum memindahkan instalasi lama ke Firebase.
 
+## Push notification
+
+Push notification memakai Firebase Cloud Messaging (FCM) dan saat ini aktif
+di **Android**. Untuk iOS, unggah APNs key di Firebase Console → Project
+settings → Cloud Messaging, lalu aktifkan capability *Push Notifications* di
+Xcode. Web dan desktop tidak menerima push.
+
+Cara kerjanya:
+
+1. Setelah login, aplikasi meminta izin notifikasi (Android 13+), menyimpan
+   token FCM perangkat di `users/{uid}/devices/{token}`, dan berlangganan
+   topic `all`.
+2. Saat aplikasi **terbuka**, notifikasi tetap ditampilkan. Saat aplikasi di
+   **background atau tertutup**, Android yang menampilkannya.
+3. Jika pesan berisi data `route`, mengetuk notifikasi membuka layar itu.
+   Route yang diterima: `/home`, `/books`, `/movies`, `/series`, `/profile`,
+   `/search`, `/entry/<id>`, `/user/<uid>`, `/user/<uid>/followers`, dan
+   `/user/<uid>/following`. Route lain diabaikan.
+4. Saat sign out, token dihapus supaya akun berikutnya di HP yang sama tidak
+   menerima notifikasi akun sebelumnya.
+
+Status push ada di **Profile → Push notifications**. Jika izin ditolak, izinkan
+notifikasi MyShelf di pengaturan HP lalu ketuk kartu itu untuk mencoba lagi.
+
+### Menguji push notification
+
+Pastikan rules terbaru sudah di-deploy (lihat [Deploy rules](#deploy-rules)),
+lalu jalankan aplikasi di HP Android dan login.
+
+**Ke satu HP (test message):**
+
+1. Buka **Profile → Push notifications**, lalu ketuk ikon salin untuk menyalin
+   token perangkat.
+2. Di Firebase Console, buka **Messaging → New campaign → Notifications**, isi
+   judul dan teks, lalu klik **Send test message**.
+3. Tempel token tadi, klik **+**, lalu **Test**.
+
+**Ke semua pengguna:** buat campaign yang sama, lalu di bagian *Target* pilih
+**Topic** dengan nilai `all`. Untuk membuka layar tertentu saat diketuk, isi
+*Additional options → Custom data* dengan key `route` dan value misalnya
+`/profile`.
+
+Coba tiga keadaan: aplikasi terbuka, di background, dan ditutup penuh.
+Notifikasi harus muncul di ketiganya.
+
+Mengirim notifikasi otomatis (misalnya saat ada follower baru) butuh server
+atau Cloud Functions yang memanggil FCM HTTP v1 API dengan token di
+`users/{uid}/devices`. Fitur itu belum termasuk karena Cloud Functions
+memerlukan paket Blaze.
+
 ## Struktur proyek
 
 | Folder | Isi |
 |---|---|
 | `lib/domain` | Model murni: `MediaEntry`, jenis dan status media, model sosial, aturan username |
-| `lib/data` | Repository Firestore, layanan katalog online, autentikasi, pengingat harian |
+| `lib/data` | Repository Firestore, layanan katalog online, autentikasi, pengingat harian, push notification |
 | `lib/providers` | State Riverpod: rak, katalog, sosial, tema, preferensi |
 | `lib/core` | Token tema dan widget bersama |
 | `lib/features` | Layar: Home, rak, Search, form entri, detail, Profile |

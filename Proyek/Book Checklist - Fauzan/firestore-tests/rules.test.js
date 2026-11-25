@@ -190,3 +190,44 @@ describe('shelves', () => {
     await assertSucceeds(batch.commit());
   });
 });
+
+describe('push notification devices', () => {
+  const device = (token) => ({
+    token,
+    platform: 'android',
+    updatedAt: serverTimestamp(),
+  });
+
+  test('a user can save and delete their own device token', async () => {
+    const ref = doc(db('alice'), 'users/alice/devices/tok1');
+    await assertSucceeds(setDoc(ref, device('tok1')));
+    await assertSucceeds(getDoc(ref));
+    await assertSucceeds(deleteDoc(ref));
+  });
+
+  test('nobody else can read or write a user device token', async () => {
+    await env.withSecurityRulesDisabled((context) =>
+      setDoc(doc(context.firestore(), 'users/alice/devices/tok1'), {
+        token: 'tok1',
+        platform: 'android',
+      }),
+    );
+    await assertFails(getDoc(doc(db('bob'), 'users/alice/devices/tok1')));
+    await assertFails(
+      setDoc(doc(db('bob'), 'users/alice/devices/tok2'), device('tok2')),
+    );
+    await assertFails(deleteDoc(doc(db('bob'), 'users/alice/devices/tok1')));
+  });
+
+  test('the document id must match the token and extra fields are rejected', async () => {
+    await assertFails(
+      setDoc(doc(db('alice'), 'users/alice/devices/tok1'), device('other')),
+    );
+    await assertFails(
+      setDoc(doc(db('alice'), 'users/alice/devices/tok1'), {
+        ...device('tok1'),
+        admin: true,
+      }),
+    );
+  });
+});

@@ -12,6 +12,7 @@ import 'features/profile_screen.dart';
 import 'features/search_screen.dart';
 import 'features/shell/app_shell.dart';
 import 'features/auth_screen.dart';
+import 'features/push_route_listener.dart';
 import 'features/social/user_profile_screen.dart';
 import 'providers/app_providers.dart';
 
@@ -161,6 +162,10 @@ class MyShelfApp extends ConsumerWidget {
                   darkTheme: shelfTheme(Brightness.dark),
                   themeMode: mode,
                   routerConfig: _router,
+                  builder: (context, child) => PushRouteListener(
+                    onOpenRoute: _router.push,
+                    child: child ?? const SizedBox(),
+                  ),
                 ),
         );
   }

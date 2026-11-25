@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:share_plus/share_plus.dart';
@@ -8,6 +9,7 @@ import 'package:share_plus/share_plus.dart';
 import '../core/theme/app_theme.dart';
 import '../core/utils/share_content.dart';
 import '../core/widgets/shelf_widgets.dart';
+import '../data/push_notification_service.dart';
 import '../domain/media_entry.dart';
 import '../providers/app_providers.dart';
 import 'social/social_widgets.dart';
@@ -275,6 +277,10 @@ class ProfileScreen extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 28),
+                const SectionHeading('Push notifications'),
+                const SizedBox(height: 10),
+                const _PushNotificationCard(),
+                const SizedBox(height: 28),
                 const SectionHeading('Your data'),
                 const SizedBox(height: 10),
                 Card(
@@ -341,6 +347,16 @@ class ProfileScreen extends ConsumerWidget {
                     title: const Text('Sign out'),
                     onTap: () async {
                       try {
+                        final uid = ref
+                            .read(authStateProvider)
+                            .asData
+                            ?.value
+                            ?.uid;
+                        if (uid != null) {
+                          await ref
+                              .read(pushNotificationServiceProvider)
+                              .unregister(uid);
+                        }
                         await ref.read(authRepositoryProvider).signOut();
                       } catch (error) {
                         if (context.mounted) {
@@ -496,6 +512,81 @@ class ProfileScreen extends ConsumerWidget {
         );
       }
     }
+  }
+}
+
+class _PushNotificationCard extends ConsumerWidget {
+  const _PushNotificationCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final registration = ref.watch(pushRegistrationProvider);
+    final token = registration.asData?.value.token;
+    final (icon, subtitle) = switch (registration) {
+      AsyncLoading() => (Icons.notifications_outlined, 'Setting up…'),
+      AsyncData(:final value) => switch (value.status) {
+        PushStatus.enabled => (
+          Icons.notifications_active_outlined,
+          'On — you will receive announcements and updates',
+        ),
+        PushStatus.denied => (
+          Icons.notifications_off_outlined,
+          'Blocked — allow notifications for MyShelf in system settings, '
+              'then tap to retry',
+        ),
+        PushStatus.unsupported => (
+          Icons.notifications_off_outlined,
+          'Available in the Android and iOS apps',
+        ),
+        PushStatus.unavailable => (
+          Icons.cloud_off_outlined,
+          'Could not connect to Firebase Messaging — tap to retry',
+        ),
+      },
+      AsyncError() => (
+        Icons.cloud_off_outlined,
+        'Could not connect to Firebase Messaging — tap to retry',
+      ),
+    };
+    final canRetry = switch (registration.asData?.value.status) {
+      PushStatus.denied || PushStatus.unavailable => true,
+      _ => registration.hasError,
+    };
+    return Card(
+      child: ListTile(
+        leading: Icon(icon),
+        title: const Text('Announcements and updates'),
+        subtitle: Text(subtitle),
+        trailing: registration.isLoading
+            ? const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : token == null
+            ? null
+            : IconButton(
+                tooltip: 'Copy device token',
+                icon: const Icon(Icons.copy_rounded),
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: token));
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Device token copied. Paste it in Firebase Console '
+                          '→ Messaging → Send test message.',
+                        ),
+                      ),
+                    );
+                  }
+                },
+              ),
+        onTap: canRetry && !registration.isLoading
+            ? () => ref.invalidate(pushRegistrationProvider)
+            : null,
+      ),
+    );
   }
 }
 

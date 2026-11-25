@@ -15,6 +15,17 @@ service cloud.firestore {
       match /media/{entryId} {
         allow read, write: if isOwner(userId);
       }
+
+      // Push notification device tokens (see push_notification_service.dart).
+      match /devices/{token} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) &&
+          request.resource.data.keys().hasOnly(['token', 'platform', 'updatedAt']) &&
+          request.resource.data.token == token &&
+          request.resource.data.platform is string &&
+          request.resource.data.platform.size() <= 20 &&
+          request.resource.data.updatedAt == request.time;
+      }
     }
 
     // ---- Social: profiles, unique usernames, follows -----------------------
