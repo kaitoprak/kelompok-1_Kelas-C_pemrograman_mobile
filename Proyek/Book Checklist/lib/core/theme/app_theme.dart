@@ -63,11 +63,32 @@ ThemeData shelfTheme(Brightness brightness) {
         outline: isDark ? const Color(0xFF343A3D) : const Color(0xFFD7DCD5),
         error: isDark ? ShelfColors.danger : const Color(0xFFB42332),
       );
-  final text = ThemeData(brightness: brightness).textTheme
-      .apply(bodyColor: onSurface, displayColor: onSurface);
+  final baseText = ThemeData(brightness: brightness).textTheme;
+
+  final text = baseText
+      .apply(
+        fontFamily: 'PlusJakartaSans',
+        bodyColor: onSurface,
+        displayColor: onSurface,
+      )
+      .copyWith(
+        displayLarge: baseText.displayLarge?.copyWith(
+          fontFamily: 'Chubbo',
+          fontWeight: FontWeight.w700,
+        ),
+        displayMedium: baseText.displayMedium?.copyWith(
+          fontFamily: 'Chubbo',
+          fontWeight: FontWeight.w700,
+        ),
+        displaySmall: baseText.displaySmall?.copyWith(
+          fontFamily: 'Chubbo',
+          fontWeight: FontWeight.w700,
+        ),
+      );
 
   return ThemeData(
     useMaterial3: true,
+    fontFamily: 'PlusJakartaSans',
     brightness: brightness,
     colorScheme: scheme,
     scaffoldBackgroundColor: background,

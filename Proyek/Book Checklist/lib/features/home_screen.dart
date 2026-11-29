@@ -90,11 +90,12 @@ class HomeScreen extends ConsumerWidget {
                                 const SizedBox(width: 11),
                                 Text(
                                   'MyShelf',
-                                  style: Theme.of(context).textTheme.titleLarge
-                                      ?.copyWith(
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: -.4,
-                                      ),
+                                  style: const TextStyle(
+                                    fontFamily: 'Sentient',
+                                    fontSize: 26,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: -.4,
+                                  ),
                                 ),
                                 const Spacer(),
                                 IconButton.filledTonal(
@@ -116,11 +117,12 @@ class HomeScreen extends ConsumerWidget {
                             const SizedBox(height: 28),
                             Text(
                               '$greeting, $name',
-                              style: Theme.of(context).textTheme.headlineSmall
-                                  ?.copyWith(
-                                    fontWeight: FontWeight.w800,
-                                    height: 1.15,
-                                  ),
+                              style: const TextStyle(
+                                fontFamily: 'Sentient',
+                                fontSize: 28,
+                                fontWeight: FontWeight.w700,
+                                height: 1.2,
+                              ),
                             ),
                             const SizedBox(height: 6),
                             Text(
@@ -415,12 +417,13 @@ class _ShelfHero extends StatelessWidget {
                       total == 0
                           ? 'Make room for\nyour next story.'
                           : 'Your stories,\nall in one place.',
-                      style: Theme.of(context).textTheme.headlineSmall
-                          ?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            height: 1.06,
-                            letterSpacing: -.4,
-                          ),
+                      style: const TextStyle(
+                        fontFamily: 'Sentient',
+                        fontSize: 27,
+                        fontWeight: FontWeight.w700,
+                        height: 1.15,
+                        letterSpacing: -.4,
+                      ),
                     ),
                     const SizedBox(height: 9),
                     Text(
