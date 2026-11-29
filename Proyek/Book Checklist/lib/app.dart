@@ -12,6 +12,7 @@ import 'features/profile_screen.dart';
 import 'features/search_screen.dart';
 import 'features/shell/app_shell.dart';
 import 'features/auth_screen.dart';
+import 'features/friends_screen.dart';
 import 'providers/app_providers.dart';
 
 final _router = GoRouter(
@@ -64,7 +65,13 @@ final _router = GoRouter(
             ),
           ],
         ),
+
       ],
+    ),
+    // Friends screen route
+    GoRoute(
+      path: '/friends',
+      builder: (context, state) => const FriendsScreen(),
     ),
     GoRoute(
       path: '/entry/new/:type',

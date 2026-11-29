@@ -3,9 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/theme/app_theme.dart';
+import '../core/widgets/media_cover.dart';
+import '../core/widgets/rating_stars.dart';
 import '../core/widgets/shelf_widgets.dart';
 import '../domain/media_entry.dart';
 import '../providers/app_providers.dart';
+import '../providers/friend_providers.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -234,6 +237,8 @@ class HomeScreen extends ConsumerWidget {
                                 ),
                               ),
                             ),
+                            const SizedBox(height: 28),
+                            const _FriendsActivitySection(),
                             const SizedBox(height: 28),
                             const SectionHeading('Quick add'),
                             const SizedBox(height: 10),
@@ -576,4 +581,224 @@ class _QuickAdd extends StatelessWidget {
       ),
     ),
   );
+}
+
+class _FriendsActivitySection extends ConsumerWidget {
+  const _FriendsActivitySection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final activityAsync = ref.watch(friendsActivityProvider);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SectionHeading("Friends' recent activity"),
+        const SizedBox(height: 10),
+        activityAsync.when(
+          loading: () => const Center(
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: CircularProgressIndicator(),
+            ),
+          ),
+          error: (error, _) => Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.people_outline_rounded,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Could not load friends\' activity.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          data: (activities) {
+            if (activities.isEmpty) {
+              return EmptyState(
+                title: 'No friend updates yet',
+                message:
+                    'When friends you add update their shelf or write reviews, they\'ll appear here.',
+                icon: Icons.people_outline_rounded,
+                actionLabel: 'Find friends',
+                onAction: () => context.go('/profile'),
+              );
+            }
+
+            return Column(
+              children: activities.take(3).map((act) {
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _FriendActivityTile(activity: act),
+                );
+              }).toList(),
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _FriendActivityTile extends StatelessWidget {
+  const _FriendActivityTile({required this.activity});
+  final FriendActivity activity;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final entry = activity.entry;
+    final typeColor = switch (entry.type) {
+      MediaType.book => ShelfColors.book,
+      MediaType.movie => ShelfColors.movie,
+      MediaType.series => ShelfColors.series,
+    };
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  radius: 11,
+                  backgroundColor: scheme.primary.withValues(alpha: .18),
+                  child: Text(
+                    activity.friendName.isEmpty
+                        ? 'F'
+                        : activity.friendName.characters.first.toUpperCase(),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: scheme.primary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    '${activity.friendName} updated a ${entry.type.label.toLowerCase()}',
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                MediaCover(
+                  type: entry.type,
+                  imagePath: entry.imagePath,
+                  imageUrl: entry.imageUrl,
+                  width: 52,
+                  height: 70,
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              entry.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                          if (entry.rating != null) ...[
+                            const SizedBox(width: 6),
+                            RatingStars(rating: entry.rating, iconSize: 13),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        [
+                          entry.creator,
+                          if (entry.releaseYear != null) '${entry.releaseYear}',
+                        ].where((e) => e.isNotEmpty).join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: scheme.onSurfaceVariant),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: typeColor.withValues(alpha: .13),
+                              borderRadius: BorderRadius.circular(
+                                ShelfRadius.pill,
+                              ),
+                            ),
+                            child: Text(
+                              entry.status.label,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: typeColor,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (entry.notes.trim().isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(ShelfRadius.control),
+                ),
+                child: Text(
+                  '“${entry.notes.trim()}”',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    fontStyle: FontStyle.italic,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }

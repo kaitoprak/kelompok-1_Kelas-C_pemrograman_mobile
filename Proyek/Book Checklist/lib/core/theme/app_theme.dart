@@ -73,15 +73,40 @@ ThemeData shelfTheme(Brightness brightness) {
       )
       .copyWith(
         displayLarge: baseText.displayLarge?.copyWith(
-          fontFamily: 'Chubbo',
+          fontFamily: 'Sentient',
           fontWeight: FontWeight.w700,
         ),
         displayMedium: baseText.displayMedium?.copyWith(
-          fontFamily: 'Chubbo',
+          fontFamily: 'Sentient',
           fontWeight: FontWeight.w700,
         ),
         displaySmall: baseText.displaySmall?.copyWith(
-          fontFamily: 'Chubbo',
+          fontFamily: 'Sentient',
+          fontWeight: FontWeight.w700,
+        ),
+        // Header styles (titles, section headings) across the app
+        headlineSmall: baseText.headlineSmall?.copyWith(
+          fontFamily: 'Sentient',
+          fontWeight: FontWeight.w700,
+        ),
+        titleLarge: baseText.titleLarge?.copyWith(
+          fontFamily: 'Sentient',
+          fontWeight: FontWeight.w700,
+        ),
+        titleMedium: baseText.titleMedium?.copyWith(
+          fontFamily: 'Sentient',
+          fontWeight: FontWeight.w700,
+        ),
+        titleSmall: baseText.titleSmall?.copyWith(
+          fontFamily: 'Sentient',
+          fontWeight: FontWeight.w700,
+        ),
+        headlineMedium: baseText.headlineMedium?.copyWith(
+          fontFamily: 'Sentient',
+          fontWeight: FontWeight.w700,
+        ),
+        headlineLarge: baseText.headlineLarge?.copyWith(
+          fontFamily: 'Sentient',
           fontWeight: FontWeight.w700,
         ),
       );

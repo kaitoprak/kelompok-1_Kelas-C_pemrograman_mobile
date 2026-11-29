@@ -9,6 +9,7 @@ import '../core/theme/app_theme.dart';
 import '../core/widgets/shelf_widgets.dart';
 import '../domain/media_entry.dart';
 import '../providers/app_providers.dart';
+import '../providers/friend_providers.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
@@ -153,37 +154,126 @@ class ProfileScreen extends ConsumerWidget {
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(18),
-                    child: Column(
-                      children: [
-                        _ActivityLine(
-                          icon: Icons.library_books_outlined,
-                          label: 'Items on your shelf',
-                          value: '${items.length}',
-                        ),
-                        const Divider(height: 24),
-                        _ActivityLine(
-                          icon: Icons.check_circle_outline_rounded,
-                          label: 'Completed',
-                          value: '$completed',
-                        ),
-                        const Divider(height: 24),
-                        _ActivityLine(
-                          icon: Icons.timelapse_rounded,
-                          label: 'In progress',
-                          value: '$active',
-                        ),
-                        const Divider(height: 24),
-                        _ActivityLine(
-                          icon: Icons.star_outline_rounded,
-                          label: 'Average rating',
-                          value: average == null
-                              ? '—'
-                              : '${average.toStringAsFixed(1)} / 5',
-                        ),
-                      ],
+                    child: Builder(
+                      builder: (context) {
+                        final friendsAsync = ref.watch(friendsProvider);
+                        final friendCount = friendsAsync.asData?.value.length ?? 0;
+                        return Column(
+                          children: [
+                            _ActivityLine(
+                              icon: Icons.people_outline_rounded,
+                              label: 'Friends',
+                              value: '$friendCount',
+                            ),
+                            const Divider(height: 24),
+                            _ActivityLine(
+                              icon: Icons.library_books_outlined,
+                              label: 'Items on your shelf',
+                              value: '${items.length}',
+                            ),
+                            const Divider(height: 24),
+                            _ActivityLine(
+                              icon: Icons.check_circle_outline_rounded,
+                              label: 'Completed',
+                              value: '$completed',
+                            ),
+                            const Divider(height: 24),
+                            _ActivityLine(
+                              icon: Icons.timelapse_rounded,
+                              label: 'In progress',
+                              value: '$active',
+                            ),
+                            const Divider(height: 24),
+                            _ActivityLine(
+                              icon: Icons.star_outline_rounded,
+                              label: 'Average rating',
+                              value: average == null
+                                  ? '—'
+                                  : '${average.toStringAsFixed(1)} / 5',
+                            ),
+                          ],
+                        );
+                      },
                     ),
                   ),
                 ),
+                const SizedBox(height: 28),
+                // ── Socials ──────────────────────────────────────────
+                const SectionHeading('Socials'),
+                const SizedBox(height: 10),
+                Builder(
+                  builder: (context) {
+                    final friendsAsync = ref.watch(friendsProvider);
+                    return friendsAsync.when(
+                      loading: () =>
+                          const Center(child: CircularProgressIndicator()),
+                      error: (e, _) => Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Text('Could not load friends: $e'),
+                        ),
+                      ),
+                      data: (friends) => Card(
+                        clipBehavior: Clip.antiAlias,
+                        child: Column(
+                          children: [
+                            // Expandable list – shows first 3 collapsed
+                            ExpansionTile(
+                              leading: const Icon(Icons.people_outline_rounded),
+                              title: Text(
+                                friends.isEmpty
+                                    ? 'No friends yet'
+                                    : '${friends.length} ${friends.length == 1 ? 'friend' : 'friends'}',
+                              ),
+                              children: friends
+                                  .map(
+                                    (f) => ListTile(
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                            horizontal: 16,
+                                          ),
+                                      leading: f.photoUrl != null
+                                          ? CircleAvatar(
+                                              backgroundImage:
+                                                  NetworkImage(f.photoUrl!),
+                                            )
+                                          : const CircleAvatar(
+                                              child: Icon(Icons.person),
+                                            ),
+                                      title: Text(f.displayName),
+                                      subtitle: Text(f.email),
+                                      trailing: IconButton(
+                                        icon: const Icon(
+                                          Icons.person_remove_outlined,
+                                        ),
+                                        tooltip: 'Remove friend',
+                                        onPressed: () async {
+                                          await removeFriend(f.uid, ref);
+                                        },
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                            ),
+                            const Divider(height: 1),
+                            // Add friend button
+                            ListTile(
+                              leading: const Icon(Icons.person_add_outlined),
+                              title: const Text('Add friend'),
+                              subtitle:
+                                  const Text('Search by username'),
+                              trailing:
+                                  const Icon(Icons.chevron_right_rounded),
+                              onTap: () =>
+                                  _showAddFriendDialog(context, ref),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                // ── Preferences ───────────────────────────────────────
                 const SizedBox(height: 28),
                 const SectionHeading('Preferences'),
                 const SizedBox(height: 10),
@@ -296,6 +386,70 @@ class ProfileScreen extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  static Future<void> _showAddFriendDialog(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final controller = TextEditingController();
+    String? errorText;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: const Text('Add Friend'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: controller,
+                autofocus: true,
+                decoration: InputDecoration(
+                  labelText: 'Username',
+                  hintText: 'e.g. rajainterlinked',
+                  errorText: errorText,
+                ),
+                onChanged: (_) {
+                  if (errorText != null) setState(() => errorText = null);
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final username = controller.text.trim();
+                if (username.isEmpty) {
+                  setState(() => errorText = 'Please enter a username');
+                  return;
+                }
+                try {
+                  await addFriendByUsername(username, ref);
+                  if (ctx.mounted) Navigator.pop(dialogContext);
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('$username added as a friend!')),
+                    );
+                  }
+                } catch (e) {
+                  setState(
+                    () => errorText = e.toString().replaceFirst('Exception: ', ''),
+                  );
+                }
+              },
+              child: const Text('Add'),
+            ),
+          ],
+        ),
+      ),
+    );
+    controller.dispose();
   }
 
   static Future<void> _editName(
