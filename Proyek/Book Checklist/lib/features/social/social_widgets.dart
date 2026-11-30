@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/glass_widgets.dart';
 import '../../core/widgets/media_cover.dart';
 import '../../core/widgets/shelf_widgets.dart';
 import '../../data/social_repository.dart';
@@ -20,15 +21,26 @@ class UserAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return CircleAvatar(
-      radius: radius,
-      backgroundColor: scheme.primary.withValues(alpha: .18),
-      child: Text(
-        profile.initial,
-        style: TextStyle(
-          color: scheme.primary,
-          fontWeight: FontWeight.w800,
-          fontSize: radius * .8,
+    return Container(
+      padding: const EdgeInsets.all(2),
+      decoration: const BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [ShelfColors.primaryBlue, ShelfColors.secondaryViolet],
+        ),
+      ),
+      child: CircleAvatar(
+        radius: radius - 2,
+        backgroundColor: scheme.surface,
+        child: Text(
+          profile.initial,
+          style: TextStyle(
+            color: scheme.primary,
+            fontWeight: FontWeight.w800,
+            fontSize: radius * .78,
+          ),
         ),
       ),
     );
@@ -43,8 +55,7 @@ class UserTile extends StatelessWidget {
   final bool isMe;
 
   @override
-  Widget build(BuildContext context) => Card(
-    clipBehavior: Clip.antiAlias,
+  Widget build(BuildContext context) => GlassCard(
     child: ListTile(
       leading: UserAvatar(profile: profile),
       title: Text(
@@ -75,61 +86,58 @@ class PublicEntryTile extends StatelessWidget {
       if (entry.creator.isNotEmpty) entry.creator,
       if (entry.releaseYear != null) '${entry.releaseYear}',
     ].join(' · ');
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => showPublicEntrySheet(context, entry, owner: owner),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              MediaCover(
-                type: entry.type,
-                imageUrl: entry.imageUrl,
-                width: 54,
-                height: 72,
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      entry.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleMedium
-                          ?.copyWith(fontWeight: FontWeight.w700),
-                    ),
-                    if (details.isNotEmpty) ...[
-                      const SizedBox(height: 3),
-                      Text(
-                        details,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: scheme.onSurfaceVariant),
-                      ),
-                    ],
-                    const SizedBox(height: 7),
-                    Text(
-                      owner == null
-                          ? entry.type.label
-                          : '${entry.type.label} · shared by ${owner!.handle}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: scheme.primary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
-            ],
+    return GlassCard(
+      onTap: () => showPublicEntrySheet(context, entry, owner: owner),
+      padding: const EdgeInsets.all(12),
+      child: Row(
+        children: [
+          MediaCover(
+            type: entry.type,
+            imageUrl: entry.imageUrl,
+            width: 54,
+            height: 72,
           ),
-        ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  entry.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                if (details.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    details,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 7),
+                Text(
+                  owner == null
+                      ? entry.type.label
+                      : '${entry.type.label} · shared by ${owner!.handle}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: scheme.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
+        ],
       ),
     );
   }
@@ -271,6 +279,11 @@ class _ProfileEditorDialogState extends ConsumerState<_ProfileEditorDialog> {
       ref
         ..invalidate(myProfileProvider)
         ..invalidate(userProfileProvider(saved.uid));
+      try {
+        await ref.read(profileNameProvider.notifier).setName(saved.displayName);
+      } catch (_) {
+        // Best-effort sync with auth/local display name.
+      }
       if (mounted) Navigator.of(context).pop(saved);
     } on UsernameTakenException catch (error) {
       if (!mounted) return;

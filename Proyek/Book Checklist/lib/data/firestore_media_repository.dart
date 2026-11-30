@@ -68,6 +68,32 @@ class FirestoreMediaRepository {
     await batch.commit();
   }
 
+  /// Removes all personal shelf items and their public copies for the current
+  /// user, committed in chunks well within Firestore's 500-operation batch limit.
+  Future<void> deleteAllForCurrentUser() async {
+    final collection = _entriesForCurrentUser();
+    final userId = _firebaseAuth.currentUser!.uid;
+    final snapshot = await collection.get();
+    final docs = snapshot.docs;
+    const chunkSize = 200;
+    for (var i = 0; i < docs.length; i += chunkSize) {
+      final slice = docs.sublist(
+        i,
+        i + chunkSize > docs.length ? docs.length : i + chunkSize,
+      );
+      final batch = _firestore.batch();
+      for (final doc in slice) {
+        batch.delete(doc.reference);
+        if (doc.data()['visibility'] == MediaVisibility.public.name) {
+          batch.delete(
+            _firestore.collection('public_media').doc('${userId}_${doc.id}'),
+          );
+        }
+      }
+      await batch.commit();
+    }
+  }
+
   Map<String, Object?> _publicCopy(MediaEntry entry, String userId) => {
     'owner_id': userId,
     'type': entry.type.name,

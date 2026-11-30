@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../data/media_catalog_service.dart';
@@ -11,7 +12,15 @@ class BarcodeScannerScreen extends StatefulWidget {
 }
 
 class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
+  final _controller = MobileScannerController();
   bool _handled = false;
+  bool _torchOn = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   void _onDetect(BarcodeCapture capture) {
     if (_handled) return;
@@ -19,18 +28,40 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
       final isbn = MediaCatalogService.normalizeIsbn(barcode.rawValue ?? '');
       if (isbn == null) continue;
       _handled = true;
+      HapticFeedback.mediumImpact();
       Navigator.of(context).pop(isbn);
       return;
     }
   }
 
+  Future<void> _toggleTorch() async {
+    try {
+      await _controller.toggleTorch();
+      if (mounted) setState(() => _torchOn = !_torchOn);
+    } catch (_) {
+      // Device may not have a flashlight.
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Scan book ISBN')),
+    appBar: AppBar(
+      title: const Text('Scan book ISBN'),
+      actions: [
+        IconButton(
+          tooltip: _torchOn ? 'Turn off flashlight' : 'Turn on flashlight',
+          onPressed: _toggleTorch,
+          icon: Icon(
+            _torchOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
+          ),
+        ),
+      ],
+    ),
     body: Stack(
       fit: StackFit.expand,
       children: [
         MobileScanner(
+          controller: _controller,
           onDetect: _onDetect,
           errorBuilder: (context, error) {
             final message = switch (error.errorCode) {
@@ -59,6 +90,21 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
               ),
             );
           },
+        ),
+        IgnorePointer(
+          child: Center(
+            child: Container(
+              width: 260,
+              height: 150,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: .9),
+                  width: 2.5,
+                ),
+              ),
+            ),
+          ),
         ),
         Align(
           alignment: Alignment.bottomCenter,

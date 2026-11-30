@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:my_shelf/core/widgets/shelf_widgets.dart';
@@ -250,6 +251,173 @@ void main() {
 
       expect(find.widgetWithText(Card, 'Dune'), findsOneWidget);
       expect(find.textContaining('Frank Herbert'), findsOneWidget);
+      expect(find.byTooltip('Add to shelf'), findsOneWidget);
+    });
+
+    testWidgets(
+      'loads full movie details before opening form from Online catalog',
+      (tester) async {
+        final movieCatalogService = MediaCatalogService(
+          tmdbApiKey: 'test-key',
+          client: MockClient((request) async {
+            if (request.url.path == '/3/search/movie') {
+              return http.Response(
+                jsonEncode({
+                  'results': [
+                    {
+                      'id': 693134,
+                      'title': 'Dune: Part Two',
+                      'release_date': '2024-02-27',
+                      'overview': 'Paul unites with the Fremen.',
+                      'genre_ids': [878],
+                      'poster_path': '/poster.jpg',
+                    },
+                  ],
+                }),
+                200,
+              );
+            }
+            if (request.url.path == '/3/movie/693134') {
+              return http.Response(
+                jsonEncode({
+                  'release_date': '2024-02-27',
+                  'runtime': 166,
+                  'overview': 'Paul unites with the Fremen.',
+                  'genres': [
+                    {'name': 'Science Fiction'},
+                  ],
+                  'poster_path': '/poster.jpg',
+                  'credits': {
+                    'crew': [
+                      {'job': 'Director', 'name': 'Denis Villeneuve'},
+                    ],
+                  },
+                }),
+                200,
+              );
+            }
+            return http.Response('{}', 404);
+          }),
+        );
+        addTearDown(movieCatalogService.close);
+
+        MediaEntry? pushedEntry;
+        final router = GoRouter(
+          initialLocation: '/search',
+          routes: [
+            GoRoute(
+              path: '/search',
+              builder: (_, _) =>
+                  const SearchScreen(initialScope: SearchScope.catalog),
+            ),
+            GoRoute(
+              path: '/entry/new/:type',
+              builder: (_, state) {
+                pushedEntry = state.extra as MediaEntry?;
+                return const Scaffold(body: Text('Edit Form Opened'));
+              },
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              mediaEntriesProvider.overrideWith(
+                () => _FakeMediaEntriesController(sampleEntries),
+              ),
+              mediaCatalogProvider.overrideWithValue(movieCatalogService),
+            ],
+            child: MaterialApp.router(routerConfig: router),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Movie'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).first, 'Dune');
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byTooltip('Add to shelf'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Edit Form Opened'), findsOneWidget);
+        expect(pushedEntry, isNotNull);
+        expect(pushedEntry!.creator, 'Denis Villeneuve');
+        expect(pushedEntry!.durationMinutes, 166);
+      },
+    );
+
+    testWidgets('applies inProgress preset filter from Home links', (
+      tester,
+    ) async {
+      final entries = [
+        ...sampleEntries,
+        MediaEntry(
+          id: 'book-active',
+          type: MediaType.book,
+          title: 'Dune Messiah',
+          creator: 'Frank Herbert',
+          status: MediaStatus.currentlyReading,
+          createdAt: DateTime(2026, 1, 3),
+          updatedAt: DateTime(2026, 1, 3),
+        ),
+      ];
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            mediaEntriesProvider.overrideWith(
+              () => _FakeMediaEntriesController(entries),
+            ),
+          ],
+          child: const MaterialApp(
+            home: SearchScreen(
+              initialPreset: ShelfPresetFilter.inProgress,
+              autofocus: false,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.widgetWithText(EntryTile, 'Dune Messiah'), findsOneWidget);
+      expect(find.widgetWithText(EntryTile, 'Foundation'), findsNothing);
+      expect(find.widgetWithText(EntryTile, 'Interstellar'), findsNothing);
+      expect(find.text('In progress'), findsOneWidget);
+    });
+
+    testWidgets('marks Online catalog items that are already on the shelf', (
+      tester,
+    ) async {
+      final onlineCatalogService = MediaCatalogService(
+        client: MockClient((_) async {
+          return http.Response(
+            jsonEncode({
+              'docs': [
+                {'title': 'Foundation', 'author_name': ['Isaac Asimov']},
+                {'title': 'Dune', 'author_name': ['Frank Herbert']},
+              ],
+            }),
+            200,
+          );
+        }),
+      );
+      addTearDown(onlineCatalogService.close);
+
+      await tester.pumpWidget(
+        buildSearchScreen(catalogService: onlineCatalogService),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Online catalog'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'Fo');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+
+      expect(find.byTooltip('Already on your shelf'), findsOneWidget);
       expect(find.byTooltip('Add to shelf'), findsOneWidget);
     });
   });

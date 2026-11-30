@@ -1,16 +1,22 @@
 import 'dart:convert';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../core/theme/app_theme.dart';
 import '../core/utils/error_messages.dart';
 import '../core/utils/share_content.dart';
+import '../core/utils/shelf_backup.dart';
+import '../core/widgets/glass_widgets.dart';
 import '../core/widgets/shelf_widgets.dart';
 import '../domain/media_entry.dart';
 import '../providers/app_providers.dart';
+import '../providers/social_providers.dart';
 import 'social/social_widgets.dart';
 
 class ProfileScreen extends ConsumerWidget {
@@ -20,12 +26,19 @@ class ProfileScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final entries = ref.watch(mediaEntriesProvider);
     final name = ref.watch(profileNameProvider).asData?.value ?? 'Reader';
+    final email = ref.watch(authStateProvider).asData?.value?.email?.trim();
+    final publicProfile = ref.watch(myProfileProvider).asData?.value;
+    final identitySubtitle = [
+      if (publicProfile != null) publicProfile.handle,
+      if (email != null && email.isNotEmpty) email,
+    ].join(' · ');
     final themeMode =
         ref.watch(themeModeProvider).asData?.value ?? ThemeMode.dark;
     final reminderTime = ref.watch(dailyReminderProvider).asData?.value;
     final reminderLoading = ref.watch(dailyReminderProvider).isLoading;
     return Scaffold(
-      appBar: AppBar(title: const Text('Profile')),
+      backgroundColor: Colors.transparent,
+      appBar: const GlassAppBar(title: Text('Profile')),
       body: SafeArea(
         child: entries.when(
           loading: () => const Center(child: CircularProgressIndicator()),
@@ -75,15 +88,29 @@ class ProfileScreen extends ConsumerWidget {
             return ListView(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
               children: [
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Row(
-                      children: [
-                        CircleAvatar(
-                          radius: 31,
-                          backgroundColor: Theme.of(context).colorScheme.primary
-                              .withValues(alpha: .18),
+                GlassContainer(
+                  enableBlur: true,
+                  blur: 18,
+                  padding: const EdgeInsets.all(20),
+                  glowColor: ShelfColors.primaryBlue,
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(2.5),
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              ShelfColors.primaryBlue,
+                              ShelfColors.secondaryViolet,
+                            ],
+                          ),
+                        ),
+                        child: CircleAvatar(
+                          radius: 29,
+                          backgroundColor: Theme.of(context).colorScheme.surface,
                           child: Text(
                             name.isEmpty
                                 ? 'R'
@@ -95,36 +122,40 @@ class ProfileScreen extends ConsumerWidget {
                                 ),
                           ),
                         ),
-                        const SizedBox(width: 15),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                name,
-                                style: Theme.of(context).textTheme.titleLarge
-                                    ?.copyWith(fontWeight: FontWeight.w800),
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                'Your reading & watch journal',
-                                style: Theme.of(context).textTheme.bodySmall
-                                    ?.copyWith(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurfaceVariant,
-                                    ),
-                              ),
-                            ],
-                          ),
+                      ),
+                      const SizedBox(width: 15),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              name,
+                              style: Theme.of(context).textTheme.titleLarge
+                                  ?.copyWith(fontWeight: FontWeight.w800),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              identitySubtitle.isEmpty
+                                  ? 'Your reading & watch journal'
+                                  : identitySubtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSurfaceVariant,
+                                  ),
+                            ),
+                          ],
                         ),
-                        IconButton(
-                          onPressed: () => _editName(context, ref, name),
-                          tooltip: 'Edit name',
-                          icon: const Icon(Icons.edit_outlined),
-                        ),
-                      ],
-                    ),
+                      ),
+                      IconButton(
+                        onPressed: () => _editName(context, ref, name),
+                        tooltip: 'Edit name',
+                        icon: const Icon(Icons.edit_outlined),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 24),
@@ -136,21 +167,33 @@ class ProfileScreen extends ConsumerWidget {
                       label: 'Books read',
                       value: booksRead,
                       icon: Icons.menu_book_rounded,
-                      color: ShelfColors.book,
+                      color: ShelfColors.mediaAccent(
+                        MediaType.book,
+                        Theme.of(context).brightness,
+                      ),
+                      onTap: () => context.go('/books'),
                     ),
                     const SizedBox(width: 10),
                     StatCard(
                       label: 'Watched',
                       value: moviesWatched,
                       icon: Icons.local_movies_rounded,
-                      color: ShelfColors.movie,
+                      color: ShelfColors.mediaAccent(
+                        MediaType.movie,
+                        Theme.of(context).brightness,
+                      ),
+                      onTap: () => context.go('/movies'),
                     ),
                     const SizedBox(width: 10),
                     StatCard(
                       label: 'Series done',
                       value: seriesDone,
                       icon: Icons.live_tv_rounded,
-                      color: ShelfColors.series,
+                      color: ShelfColors.mediaAccent(
+                        MediaType.series,
+                        Theme.of(context).brightness,
+                      ),
+                      onTap: () => context.go('/series'),
                     ),
                   ],
                 ),
@@ -291,6 +334,16 @@ class ProfileScreen extends ConsumerWidget {
                       ),
                       const Divider(height: 1, indent: 56),
                       ListTile(
+                        leading: const Icon(Icons.download_rounded),
+                        title: const Text('Import a backup'),
+                        subtitle: const Text(
+                          'Restore items from a JSON backup',
+                        ),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () => _importBackup(context, ref, items),
+                      ),
+                      const Divider(height: 1, indent: 56),
+                      ListTile(
                         leading: const Icon(Icons.share_outlined),
                         title: const Text('Share shelf summary'),
                         subtitle: const Text(
@@ -319,6 +372,26 @@ class ProfileScreen extends ConsumerWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        Row(
+                          children: [
+                            Text(
+                              'MyShelf',
+                              style: Theme.of(context).textTheme.titleSmall
+                                  ?.copyWith(fontWeight: FontWeight.w800),
+                            ),
+                            const Spacer(),
+                            Text(
+                              'v1.0.0',
+                              style: Theme.of(context).textTheme.labelMedium
+                                  ?.copyWith(
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSurfaceVariant,
+                                  ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
                         SvgPicture.asset(
                           'assets/tmdb_logo.svg',
                           width: 120,
@@ -327,7 +400,7 @@ class ProfileScreen extends ConsumerWidget {
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          'This product uses the TMDB API but is not endorsed or certified by TMDB.',
+                          'This product uses the TMDB API but is not endorsed or certified by TMDB. Book metadata is provided by Open Library and series metadata by TVmaze.',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ],
@@ -337,27 +410,31 @@ class ProfileScreen extends ConsumerWidget {
                 const SizedBox(height: 12),
                 Card(
                   clipBehavior: Clip.antiAlias,
-                  child: ListTile(
-                    leading: const Icon(Icons.logout_rounded),
-                    title: const Text('Sign out'),
-                    onTap: () async {
-                      try {
-                        await ref.read(authRepositoryProvider).signOut();
-                      } catch (error) {
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                friendlyErrorMessage(
-                                  error,
-                                  action: 'Could not sign out',
-                                ),
-                              ),
-                            ),
-                          );
-                        }
-                      }
-                    },
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: const Icon(Icons.logout_rounded),
+                        title: const Text('Sign out'),
+                        onTap: () => _confirmSignOut(context, ref),
+                      ),
+                      const Divider(height: 1, indent: 56),
+                      ListTile(
+                        leading: Icon(
+                          Icons.delete_forever_outlined,
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                        title: Text(
+                          'Delete account',
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                        subtitle: const Text(
+                          'Permanently remove your shelf and account',
+                        ),
+                        onTap: () => _confirmDeleteAccount(context, ref),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 22),
@@ -375,6 +452,234 @@ class ProfileScreen extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  static Future<void> _confirmSignOut(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Sign out?'),
+        content: const Text(
+          'You can sign back in anytime to access your synced shelf.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton.tonal(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Sign out'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !context.mounted) return;
+    try {
+      await ref.read(authRepositoryProvider).signOut();
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              friendlyErrorMessage(error, action: 'Could not sign out'),
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  static Future<void> _confirmDeleteAccount(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete your account?'),
+        content: const Text(
+          'This permanently deletes your account and all items on your shelf. '
+          'Export a backup first if you want to keep a copy.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialogContext).colorScheme.error,
+              foregroundColor: Theme.of(dialogContext).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete account'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !context.mounted) return;
+    try {
+      await ref.read(mediaRepositoryProvider).deleteAllForCurrentUser();
+      await ref.read(authRepositoryProvider).deleteAccount();
+    } on FirebaseAuthException catch (error) {
+      if (!context.mounted) return;
+      final message = error.code == 'requires-recent-login'
+          ? 'For security, please sign out and sign back in before deleting your account.'
+          : friendlyErrorMessage(error, action: 'Could not delete account');
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              friendlyErrorMessage(error, action: 'Could not delete account'),
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  static Future<void> _importBackup(
+    BuildContext context,
+    WidgetRef ref,
+    List<MediaEntry> existing,
+  ) async {
+    final controller = TextEditingController();
+    String? errorText;
+    final plan = await showDialog<BackupImportPlan>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: const Text('Import a backup'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Paste the contents of an exported MyShelf JSON backup file. '
+                  'Items already on your shelf will be skipped.',
+                ),
+                const SizedBox(height: 12),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () async {
+                      final data = await Clipboard.getData(
+                        Clipboard.kTextPlain,
+                      );
+                      if (data?.text != null) {
+                        controller.text = data!.text!;
+                        setDialogState(() => errorText = null);
+                      }
+                    },
+                    icon: const Icon(Icons.content_paste_rounded, size: 18),
+                    label: const Text('Paste from clipboard'),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: controller,
+                  maxLines: 6,
+                  decoration: InputDecoration(
+                    labelText: 'Backup JSON',
+                    hintText: '{ "app": "MyShelf", "entries": [ ... ] }',
+                    alignLabelWithHint: true,
+                    errorText: errorText,
+                  ),
+                  onChanged: (_) {
+                    if (errorText != null) {
+                      setDialogState(() => errorText = null);
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                try {
+                  final parsed = parseShelfBackupJson(
+                    controller.text,
+                    existing: existing,
+                  );
+                  Navigator.pop(dialogContext, parsed);
+                } on FormatException catch (error) {
+                  setDialogState(() => errorText = error.message);
+                } catch (_) {
+                  setDialogState(
+                    () => errorText = 'Could not read this JSON backup.',
+                  );
+                }
+              },
+              child: const Text('Import'),
+            ),
+          ],
+        ),
+      ),
+    );
+    controller.dispose();
+    if (plan == null || !context.mounted) return;
+
+    if (plan.entriesToImport.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            plan.duplicateCount > 0
+                ? 'All ${plan.duplicateCount} items are already on your shelf.'
+                : 'No items to import.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    var imported = 0;
+    try {
+      final notifier = ref.read(mediaEntriesProvider.notifier);
+      for (final entry in plan.entriesToImport) {
+        await notifier.save(entry);
+        imported++;
+      }
+      if (!context.mounted) return;
+      final skippedNote = plan.duplicateCount > 0
+          ? ' (${plan.duplicateCount} duplicates skipped)'
+          : '';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Imported $imported ${imported == 1 ? 'item' : 'items'}$skippedNote.',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              friendlyErrorMessage(
+                error,
+                action: imported > 0
+                    ? 'Imported $imported items before stopping'
+                    : 'Could not import backup',
+              ),
+            ),
+          ),
+        );
+      }
+    }
   }
 
   static Future<void> _editName(
@@ -409,6 +714,22 @@ class ProfileScreen extends ConsumerWidget {
     controller.dispose();
     if (name != null && context.mounted) {
       await ref.read(profileNameProvider.notifier).setName(name);
+      final publicProfile = ref.read(myProfileProvider).asData?.value;
+      if (publicProfile != null) {
+        try {
+          await ref
+              .read(socialRepositoryProvider)
+              .saveProfile(
+                username: publicProfile.username,
+                displayName: name,
+              );
+          ref
+            ..invalidate(myProfileProvider)
+            ..invalidate(userProfileProvider(publicProfile.uid));
+        } catch (_) {
+          // Best-effort sync; local/auth display name was already saved.
+        }
+      }
     }
   }
 

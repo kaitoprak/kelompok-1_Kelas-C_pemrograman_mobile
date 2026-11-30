@@ -112,7 +112,9 @@ class MediaEntriesController extends AsyncNotifier<List<MediaEntry>> {
   }
 
   Future<void> refresh() async {
-    state = const AsyncLoading();
+    if (!state.hasValue) {
+      state = const AsyncLoading();
+    }
     state = await AsyncValue.guard(ref.read(mediaRepositoryProvider).getAll);
   }
 }

@@ -386,6 +386,30 @@ void main() {
       );
     });
 
+    test('skips individual malformed items when valid results exist', () async {
+      final service = MediaCatalogService(
+        client: MockClient(
+          (_) async => http.Response(
+            jsonEncode({
+              'docs': [
+                {'author_name': ['Missing Title']},
+                {
+                  'title': 'Dune',
+                  'author_name': ['Frank Herbert'],
+                },
+              ],
+            }),
+            200,
+          ),
+        ),
+      );
+      addTearDown(service.close);
+
+      final results = await service.search(MediaType.book, 'Dune');
+      expect(results, hasLength(1));
+      expect(results.single.title, 'Dune');
+    });
+
     test('reports non-JSON catalog responses as catalog errors', () async {
       final service = MediaCatalogService(
         client: MockClient(

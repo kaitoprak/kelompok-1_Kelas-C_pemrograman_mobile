@@ -125,6 +125,11 @@ class _InMemoryMediaRepository implements FirestoreMediaRepository {
     deleteWasPublic.add(wasPublic);
     _entries.removeWhere((entry) => entry.id == id);
   }
+
+  @override
+  Future<void> deleteAllForCurrentUser() async {
+    _entries.clear();
+  }
 }
 
 MediaEntry _entry() {

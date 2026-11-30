@@ -105,4 +105,7 @@ class _PendingMediaRepository implements FirestoreMediaRepository {
 
   @override
   Future<void> delete(String id, {bool wasPublic = false}) async {}
+
+  @override
+  Future<void> deleteAllForCurrentUser() async {}
 }

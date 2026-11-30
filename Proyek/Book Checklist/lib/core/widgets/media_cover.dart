@@ -31,11 +31,7 @@ class MediaCover extends StatelessWidget {
       MediaType.movie => Icons.local_movies_rounded,
       MediaType.series => Icons.live_tv_rounded,
     };
-    final accent = switch (type) {
-      MediaType.book => ShelfColors.book,
-      MediaType.movie => ShelfColors.movie,
-      MediaType.series => ShelfColors.series,
-    };
+    final accent = ShelfColors.mediaAccent(type, theme.brightness);
     Widget fallback() => Container(
       width: width,
       height: height,

@@ -38,6 +38,37 @@ void main() {
       );
       expect(entry.progress, 1);
     });
+
+    test('formats progress label cleanly when totals are not set', () {
+      expect(
+        _entry(type: MediaType.book, pagesRead: 0, totalPages: 0).progressLabel,
+        'No pages tracked yet',
+      );
+      expect(
+        _entry(
+          type: MediaType.book,
+          pagesRead: 42,
+          totalPages: 0,
+        ).progressLabel,
+        '42 pages read',
+      );
+      expect(
+        _entry(
+          type: MediaType.series,
+          currentEpisode: 0,
+          totalEpisodes: 0,
+        ).progressLabel,
+        'S1 · No episodes tracked yet',
+      );
+      expect(
+        _entry(
+          type: MediaType.series,
+          currentEpisode: 5,
+          totalEpisodes: 0,
+        ).progressLabel,
+        'S1 · 5 eps watched',
+      );
+    });
   });
 
   test('persists all media metadata through the database map format', () {

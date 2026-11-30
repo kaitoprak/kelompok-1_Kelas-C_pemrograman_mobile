@@ -54,6 +54,39 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets(
+    'shows visibility badge, updates season+episode, and supports +1 episode',
+    (tester) async {
+      final controller = _FailingMediaEntriesController();
+      await _pumpDetailScreen(tester, controller);
+
+      expect(find.text('Private'), findsOneWidget);
+
+      await tester.tap(find.text('Episode'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(controller.savedEntry?.currentEpisode, 9);
+      expect(controller.savedEntry?.currentSeason, 1);
+
+      await tester.tap(find.text('Edit progress'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Current season'),
+        '2',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Episode number'),
+        '12',
+      );
+      await tester.tap(find.text('Update'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(controller.savedEntry?.currentSeason, 2);
+      expect(controller.savedEntry?.currentEpisode, 12);
+    },
+  );
 }
 
 Future<void> _pumpDetailScreen(

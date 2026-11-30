@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../core/utils/error_messages.dart';
 import '../core/utils/image_storage.dart';
+import '../core/widgets/glass_widgets.dart';
 import '../core/widgets/media_cover.dart';
 import '../core/widgets/rating_stars.dart';
 import '../data/media_catalog_service.dart';
@@ -65,6 +66,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
   DateTime? _startedAt;
   DateTime? _completedAt;
   bool _saving = false;
+  bool _allowPop = false;
   bool _loadingIsbn = false;
   bool _searching = false;
   bool _catalogSearchCompleted = false;
@@ -74,11 +76,65 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
   Timer? _imageUrlDebounce;
   int _catalogSearchGeneration = 0;
   String _previewImageUrl = '';
+  late final String _initialFingerprint;
 
   MediaEntry? get _entry => widget.entry;
 
   /// An entry pre-filled from the catalog has no id yet: it is still new.
   bool get _isNew => _entry?.id == null;
+
+  String _currentFingerprint() => [
+    _title.text.trim(),
+    _creator.text.trim(),
+    _imageUrl.text.trim(),
+    _genre.text.trim(),
+    _year.text.trim(),
+    _totalPages.text.trim(),
+    _pagesRead.text.trim(),
+    _duration.text.trim(),
+    _synopsis.text.trim(),
+    _seasons.text.trim(),
+    _episodes.text.trim(),
+    _currentSeason.text.trim(),
+    _currentEpisode.text.trim(),
+    _notes.text.trim(),
+    _status.name,
+    _visibility.name,
+    _ratingValue?.toString() ?? '',
+    _imagePath ?? '',
+    _startedAt?.millisecondsSinceEpoch.toString() ?? '',
+    _completedAt?.millisecondsSinceEpoch.toString() ?? '',
+  ].join('\u0000');
+
+  bool get _hasUnsavedChanges => _currentFingerprint() != _initialFingerprint;
+
+  Future<void> _handleClose() async {
+    if (_saving || !_hasUnsavedChanges) {
+      if (mounted) context.pop();
+      return;
+    }
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Discard changes?'),
+        content: const Text('Your unsaved changes will be lost.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Keep editing'),
+          ),
+          FilledButton.tonal(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+    if (discard == true && mounted) {
+      setState(() => _allowPop = true);
+      context.pop();
+    }
+  }
 
   @override
   void initState() {
@@ -127,6 +183,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
     _previewImageUrl = _validPreviewUrl(_imageUrl.text);
     _startedAt = entry?.startedAt;
     _completedAt = entry?.completedAt;
+    _initialFingerprint = _currentFingerprint();
   }
 
   @override
@@ -572,15 +629,29 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
     final title = _isNew
         ? 'Add ${widget.type.label.toLowerCase()}'
         : 'Edit ${widget.type.label.toLowerCase()}';
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(title),
-        leading: IconButton(
-          onPressed: context.pop,
-          icon: const Icon(Icons.close_rounded),
-          tooltip: 'Close',
-        ),
-      ),
+    return PopScope(
+      canPop: _allowPop || _saving || !_hasUnsavedChanges,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _handleClose();
+      },
+      child: GlassBackground(
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: GlassAppBar(
+            title: Text(title),
+            leading: IconButton(
+              onPressed: _handleClose,
+              icon: const Icon(Icons.close_rounded),
+              tooltip: 'Close',
+            ),
+            actions: [
+              TextButton(
+                onPressed: _saving ? null : _save,
+                child: const Text('Save'),
+              ),
+              const SizedBox(width: 8),
+            ],
+          ),
       body: SafeArea(
         child: Form(
           key: _formKey,
@@ -821,6 +892,15 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
                                 label: const Text('Remove photo'),
                               ),
                             ),
+                            Text(
+                              'Saved on this device only. Paste an image URL to sync across devices or public shelves.',
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSurfaceVariant,
+                                  ),
+                            ),
                           ],
                           const SizedBox(height: 8),
                           _field(
@@ -880,7 +960,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
                 if (_visibility == MediaVisibility.public) ...[
                   const SizedBox(height: 8),
                   Text(
-                    'Notes, rating, and reading progress stay private.',
+                    'Notes, rating, and progress stay private.',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
@@ -1179,6 +1259,8 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
           ),
         ),
       ),
+      ),
+      ),
     );
   }
 
@@ -1222,6 +1304,21 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
     ),
   );
 
+  static const _months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
   Widget _dateButton(
     String label,
     DateTime? date,
@@ -1236,7 +1333,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
           label: Text(
             date == null
                 ? label
-                : '$label · ${date.day}/${date.month}/${date.year}',
+                : '$label · ${date.day} ${_months[date.month - 1]} ${date.year}',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),

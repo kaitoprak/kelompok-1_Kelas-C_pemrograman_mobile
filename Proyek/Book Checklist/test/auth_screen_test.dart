@@ -28,14 +28,21 @@ void main() {
       find.widgetWithText(TextFormField, 'Password'),
       '123',
     );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Confirm password'),
+      '456',
+    );
     await tester.tap(find.widgetWithText(FilledButton, 'Create account'));
     await tester.pumpAndSettle();
 
     expect(find.text('Enter your name.'), findsOneWidget);
     expect(find.text('Use at least 6 characters.'), findsOneWidget);
+    expect(find.text('Passwords do not match.'), findsOneWidget);
   });
 
-  testWidgets('forgot password prompts when email is empty', (tester) async {
+  testWidgets('forgot password opens dialog and validates email', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       const ProviderScope(child: MaterialApp(home: AuthScreen())),
     );
@@ -44,6 +51,9 @@ void main() {
     await tester.tap(find.text('Forgot password?'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Enter your email address first.'), findsOneWidget);
+    expect(find.text('Reset password'), findsOneWidget);
+    await tester.tap(find.text('Send reset link'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a valid email address.'), findsOneWidget);
   });
 }

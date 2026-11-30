@@ -28,7 +28,7 @@ class RatingStars extends StatelessWidget {
           : Icons.star_rounded;
       final color = icon == Icons.star_outline_rounded
           ? theme.colorScheme.onSurfaceVariant
-          : ShelfColors.book;
+          : ShelfColors.star(theme.brightness);
 
       if (onChanged == null) {
         return Padding(
@@ -43,16 +43,28 @@ class RatingStars extends StatelessWidget {
         icon: Icon(icon, color: color),
         iconSize: iconSize,
         padding: EdgeInsets.zero,
-        visualDensity: VisualDensity.compact,
-        constraints: BoxConstraints.tightFor(
-          width: iconSize + 10,
-          height: iconSize + 10,
-        ),
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
       );
     });
 
-    return Row(
-      mainAxisSize: MainAxisSize.min,
+    if (onChanged == null) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ...stars,
+          if (showValue && rating != null) ...[
+            const SizedBox(width: 4),
+            Text(
+              '${rating!.toStringAsFixed(rating! % 1 == 0 ? 0 : 1)} / 5',
+              style: theme.textTheme.labelLarge,
+            ),
+          ],
+        ],
+      );
+    }
+
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         ...stars,
         if (showValue && rating != null) ...[
@@ -62,15 +74,14 @@ class RatingStars extends StatelessWidget {
             style: theme.textTheme.labelLarge,
           ),
         ],
-        if (onChanged != null && rating != null)
+        if (rating != null)
           IconButton(
             tooltip: 'Clear rating',
             onPressed: () => onChanged!(null),
             icon: const Icon(Icons.close_rounded),
-            iconSize: 18,
+            iconSize: 20,
             padding: EdgeInsets.zero,
-            visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints.tightFor(width: 32, height: 40),
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
           ),
       ],
     );

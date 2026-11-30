@@ -212,25 +212,23 @@ class MediaCatalogService {
         }),
       ),
     );
-    return _objectList(data['docs'])
-        .map((item) {
-          final coverId = _integer(item['cover_i']);
-          final firstSentence = _stringList(item['first_sentence']);
-          return MediaSearchResult(
-            title: _requiredString(item['title'], 'Book title'),
-            creator: _stringList(item['author_name']).join(', '),
-            genre: _stringList(item['subject']).take(3).join(', '),
-            imageUrl: coverId == 0
-                ? ''
-                : 'https://covers.openlibrary.org/b/id/$coverId-M.jpg',
-            releaseYear: _integer(item['first_publish_year']) == 0
-                ? null
-                : _integer(item['first_publish_year']),
-            totalPages: _integer(item['number_of_pages_median']),
-            synopsis: firstSentence.isEmpty ? '' : firstSentence.first,
-          );
-        })
-        .toList(growable: false);
+    return _parseItems(_objectList(data['docs']), (item) {
+      final coverId = _integer(item['cover_i']);
+      final firstSentence = _stringList(item['first_sentence']);
+      return MediaSearchResult(
+        title: _requiredString(item['title'], 'Book title'),
+        creator: _stringList(item['author_name']).join(', '),
+        genre: _stringList(item['subject']).take(3).join(', '),
+        imageUrl: coverId == 0
+            ? ''
+            : 'https://covers.openlibrary.org/b/id/$coverId-M.jpg',
+        releaseYear: _integer(item['first_publish_year']) == 0
+            ? null
+            : _integer(item['first_publish_year']),
+        totalPages: _integer(item['number_of_pages_median']),
+        synopsis: firstSentence.isEmpty ? '' : firstSentence.first,
+      );
+    });
   }
 
   Future<MediaSearchResult> searchBookByIsbn(String isbn) {
@@ -326,28 +324,26 @@ class MediaCatalogService {
         }),
       ),
     );
-    return _objectList(data['results'])
-        .map((item) {
-          final posterPath = _string(item['poster_path']);
-          final backdropPath = _string(item['backdrop_path']);
-          final genres = _integerList(item['genre_ids'])
-              .map((id) => _tmdbGenreNames[id])
-              .whereType<String>()
-              .toList(growable: false);
-          return MediaSearchResult(
-            externalId: _requiredInteger(item['id'], 'Movie ID'),
-            title: _requiredString(item['title'], 'Movie title'),
-            genre: genres.join(', '),
-            imageUrl: posterPath.isNotEmpty
-                ? 'https://image.tmdb.org/t/p/w500$posterPath'
-                : backdropPath.isNotEmpty
-                ? 'https://image.tmdb.org/t/p/w780$backdropPath'
-                : '',
-            releaseYear: _year(item['release_date']),
-            synopsis: _string(item['overview']),
-          );
-        })
-        .toList(growable: false);
+    return _parseItems(_objectList(data['results']), (item) {
+      final posterPath = _string(item['poster_path']);
+      final backdropPath = _string(item['backdrop_path']);
+      final genres = _integerList(item['genre_ids'])
+          .map((id) => _tmdbGenreNames[id])
+          .whereType<String>()
+          .toList(growable: false);
+      return MediaSearchResult(
+        externalId: _requiredInteger(item['id'], 'Movie ID'),
+        title: _requiredString(item['title'], 'Movie title'),
+        genre: genres.join(', '),
+        imageUrl: posterPath.isNotEmpty
+            ? 'https://image.tmdb.org/t/p/w500$posterPath'
+            : backdropPath.isNotEmpty
+            ? 'https://image.tmdb.org/t/p/w780$backdropPath'
+            : '',
+        releaseYear: _year(item['release_date']),
+        synopsis: _string(item['overview']),
+      );
+    });
   }
 
   Future<List<MediaSearchResult>> _searchMoviesOnWikipedia(String query) async {
@@ -403,23 +399,21 @@ class MediaCatalogService {
         Uri.https('api.tvmaze.com', '/search/shows', {'q': query}),
       ),
     );
-    return data
-        .map((item) {
-          final show = _object(item['show']);
-          final image = show['image'] == null
-              ? const <String, Object?>{}
-              : _object(show['image']);
-          return MediaSearchResult(
-            externalId: _requiredInteger(show['id'], 'Series ID'),
-            title: _requiredString(show['name'], 'Series title'),
-            genre: _stringList(show['genres']).join(', '),
-            imageUrl: _secureImageUrl(image['original'] ?? image['medium']),
-            releaseYear: _year(show['premiered']),
-            durationMinutes: _integer(show['runtime']),
-            synopsis: _plainText(_string(show['summary'])),
-          );
-        })
-        .toList(growable: false);
+    return _parseItems(data, (item) {
+      final show = _object(item['show']);
+      final image = show['image'] == null
+          ? const <String, Object?>{}
+          : _object(show['image']);
+      return MediaSearchResult(
+        externalId: _requiredInteger(show['id'], 'Series ID'),
+        title: _requiredString(show['name'], 'Series title'),
+        genre: _stringList(show['genres']).join(', '),
+        imageUrl: _secureImageUrl(image['original'] ?? image['medium']),
+        releaseYear: _year(show['premiered']),
+        durationMinutes: _integer(show['runtime']),
+        synopsis: _plainText(_string(show['summary'])),
+      );
+    });
   }
 
   Future<Object?> _getJson(Uri uri) async {
@@ -453,6 +447,27 @@ class MediaCatalogService {
   }
 
   void close() => _client.close();
+
+  static List<T> _parseItems<T>(
+    List<Map<String, Object?>> items,
+    T Function(Map<String, Object?> item) parse,
+  ) {
+    final parsed = <T>[];
+    Object? firstError;
+    for (final item in items) {
+      try {
+        parsed.add(parse(item));
+      } on FormatException catch (error) {
+        firstError ??= error;
+      } on TypeError catch (error) {
+        firstError ??= error;
+      }
+    }
+    if (parsed.isEmpty && firstError != null) {
+      throw firstError;
+    }
+    return List.unmodifiable(parsed);
+  }
 
   static Map<String, Object?> _object(Object? value) {
     if (value is Map) return Map<String, Object?>.from(value);

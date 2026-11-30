@@ -81,10 +81,18 @@ GoRouter _createRouter() => GoRouter(
     ),
     GoRoute(
       path: '/search',
-      builder: (context, state) => SearchScreen(
-        initialScope: SearchScope.values
-            .asNameMap()[state.uri.queryParameters['scope']],
-      ),
+      builder: (context, state) {
+        final preset = ShelfPresetFilter.values
+            .asNameMap()[state.uri.queryParameters['preset']];
+        return SearchScreen(
+          initialScope: SearchScope.values
+              .asNameMap()[state.uri.queryParameters['scope']],
+          initialPreset: preset,
+          autofocus:
+              preset == null &&
+              state.uri.queryParameters['autofocus'] != 'false',
+        );
+      },
     ),
     GoRoute(
       path: '/user/:uid',

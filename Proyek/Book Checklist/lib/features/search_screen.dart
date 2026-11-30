@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/theme/app_theme.dart';
+import '../core/widgets/glass_widgets.dart';
 import '../core/widgets/media_cover.dart';
 import '../core/widgets/shelf_widgets.dart';
 import '../data/media_catalog_service.dart';
@@ -15,11 +17,24 @@ import 'social/social_widgets.dart';
 
 enum SearchScope { shelf, catalog, people }
 
+enum ShelfPresetFilter { inProgress, recentlyAdded, completed }
+
 class SearchScreen extends ConsumerStatefulWidget {
-  const SearchScreen({super.key, this.initialScope});
+  const SearchScreen({
+    super.key,
+    this.initialScope,
+    this.initialPreset,
+    this.autofocus = true,
+  });
 
   /// Tab to open on (e.g. `/search?scope=people`); defaults to My shelf.
   final SearchScope? initialScope;
+
+  /// Optional preset filter/sort passed from Home section links.
+  final ShelfPresetFilter? initialPreset;
+
+  /// Whether the search input grabs focus immediately on open.
+  final bool autofocus;
 
   @override
   ConsumerState<SearchScreen> createState() => _SearchScreenState();
@@ -30,7 +45,13 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   late SearchScope _scope = widget.initialScope ?? SearchScope.shelf;
   MediaType? _type;
   MediaType _catalogType = MediaType.book;
-  MediaStatus? _status;
+  late MediaStatus? _status = widget.initialPreset == ShelfPresetFilter.completed
+      ? MediaStatus.completed
+      : null;
+  late bool _inProgressOnly =
+      widget.initialPreset == ShelfPresetFilter.inProgress;
+  late bool _recentlyAddedFirst =
+      widget.initialPreset == ShelfPresetFilter.recentlyAdded;
   String? _genre;
   String _query = '';
   bool _ratingFirst = false;
@@ -44,6 +65,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   List<MediaSearchResult> _catalogResults = const [];
   Timer? _catalogDebounce;
   int _catalogGeneration = 0;
+  int? _addingCatalogIndex;
 
   // People search state (same lifecycle as the catalog search).
   bool _peopleLoading = false;
@@ -129,6 +151,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     _catalogSearched = false;
     _catalogError = null;
     _catalogResults = const [];
+    _addingCatalogIndex = null;
   }
 
   void _triggerCatalogSearch() {
@@ -176,51 +199,84 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     }
   }
 
-  void _addCatalogResultToShelf(MediaSearchResult result) {
+  Future<void> _addCatalogResultToShelf(
+    MediaSearchResult result,
+    int index,
+  ) async {
+    if (_addingCatalogIndex != null) return;
+    final type = _catalogType;
+    var detailed = result;
+    if ((type == MediaType.movie || type == MediaType.series) &&
+        result.externalId != null) {
+      setState(() => _addingCatalogIndex = index);
+      try {
+        detailed = type == MediaType.movie
+            ? await ref.read(mediaCatalogProvider).loadMovieDetails(result)
+            : await ref.read(mediaCatalogProvider).loadSeriesDetails(result);
+      } catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                type == MediaType.movie
+                    ? 'Movie details were filled, but director and runtime could not be loaded. ${catalogErrorMessage(error)}'
+                    : 'Series details were filled, but episode counts could not be loaded. ${catalogErrorMessage(error)}',
+              ),
+            ),
+          );
+        }
+      } finally {
+        if (mounted) setState(() => _addingCatalogIndex = null);
+      }
+      if (!mounted) return;
+    }
+
+    final now = DateTime.now();
     final entry = MediaEntry(
-      type: _catalogType,
-      title: result.title,
-      creator: result.creator,
-      imageUrl: result.imageUrl,
-      genre: result.genre,
-      releaseYear: result.releaseYear,
-      totalPages: result.totalPages,
-      durationMinutes: result.durationMinutes,
-      totalSeasons: result.totalSeasons,
-      totalEpisodes: result.totalEpisodes,
-      synopsis: result.synopsis,
-      status: statusesFor(_catalogType).first,
-      createdAt: DateTime.now(),
-      updatedAt: DateTime.now(),
+      type: type,
+      title: detailed.title,
+      creator: detailed.creator,
+      imageUrl: detailed.imageUrl,
+      genre: detailed.genre,
+      releaseYear: detailed.releaseYear,
+      totalPages: detailed.totalPages,
+      durationMinutes: detailed.durationMinutes,
+      totalSeasons: detailed.totalSeasons,
+      totalEpisodes: detailed.totalEpisodes,
+      synopsis: detailed.synopsis,
+      status: statusesFor(type).first,
+      createdAt: now,
+      updatedAt: now,
     );
-    context.push('/entry/new/${_catalogType.name}', extra: entry);
+    context.push('/entry/new/${type.name}', extra: entry);
   }
 
   @override
   Widget build(BuildContext context) {
     final data = ref.watch(mediaEntriesProvider);
-    return Scaffold(
-      appBar: AppBar(title: const Text('Search')),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-              child: Column(
-                children: [
-                  TextField(
-                    controller: _controller,
-                    autofocus: true,
-                    onChanged: _onQueryChanged,
-                    textInputAction: TextInputAction.search,
-                    onSubmitted: (_) {
-                      if (_scope == SearchScope.catalog) {
-                        _performCatalogSearch();
-                      } else if (_scope == SearchScope.people) {
-                        _performPeopleSearch();
-                      }
-                    },
-                    decoration: InputDecoration(
+    return GlassBackground(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: const GlassAppBar(title: Text('Search')),
+        body: SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                child: Column(
+                  children: [
+                    GlassTextField(
+                      controller: _controller,
+                      autofocus: widget.autofocus,
+                      onChanged: _onQueryChanged,
+                      textInputAction: TextInputAction.search,
+                      onSubmitted: (_) {
+                        if (_scope == SearchScope.catalog) {
+                          _performCatalogSearch();
+                        } else if (_scope == SearchScope.people) {
+                          _performPeopleSearch();
+                        }
+                      },
                       hintText: switch (_scope) {
                         SearchScope.shelf => 'Title, author, genre, or note',
                         SearchScope.catalog =>
@@ -243,7 +299,6 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                               icon: const Icon(Icons.close_rounded),
                             ),
                     ),
-                  ),
                   const SizedBox(height: 10),
                   SegmentedButton<SearchScope>(
                     // Three segments: no icons, so the labels fit on phones.
@@ -285,6 +340,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           ],
         ),
       ),
+      ),
     );
   }
 
@@ -321,14 +377,21 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 entry.synopsis,
                 entry.notes,
               ].any((value) => value.toLowerCase().contains(query));
+          final matchesPreset =
+              !_inProgressOnly ||
+              entry.status == MediaStatus.currentlyReading ||
+              entry.status == MediaStatus.watching;
           return matchesText &&
+              matchesPreset &&
               (_type == null || entry.type == _type) &&
               (selectedStatus == null || entry.status == selectedStatus) &&
-              (selectedGenre == null || entry.genre == selectedGenre);
+              (selectedGenre == null || entry.genre.trim() == selectedGenre);
         }).toList();
         results.sort(
           (a, b) => _ratingFirst
               ? (b.rating ?? 0).compareTo(a.rating ?? 0)
+              : _recentlyAddedFirst
+              ? b.createdAt.compareTo(a.createdAt)
               : b.updatedAt.compareTo(a.updatedAt),
         );
         return Column(
@@ -390,7 +453,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                               ),
                             ),
                           ],
-                          onChanged: (value) => setState(() => _status = value),
+                          onChanged: (value) => setState(() {
+                            _status = value;
+                            if (value != null) _inProgressOnly = false;
+                          }),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -425,8 +491,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                       ),
                       const SizedBox(width: 4),
                       IconButton(
-                        onPressed: () =>
-                            setState(() => _ratingFirst = !_ratingFirst),
+                        onPressed: () => setState(() {
+                          _ratingFirst = !_ratingFirst;
+                          if (_ratingFirst) _recentlyAddedFirst = false;
+                        }),
                         tooltip: _ratingFirst
                             ? 'Sort by recently updated'
                             : 'Sort by rating',
@@ -439,15 +507,34 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      '${results.length} ${results.length == 1 ? 'result' : 'results'}',
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w600,
+                  Row(
+                    children: [
+                      Text(
+                        '${results.length} ${results.length == 1 ? 'result' : 'results'}',
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
+                      if (_inProgressOnly) ...[
+                        const SizedBox(width: 8),
+                        InputChip(
+                          label: const Text('In progress'),
+                          visualDensity: VisualDensity.compact,
+                          onDeleted: () =>
+                              setState(() => _inProgressOnly = false),
+                        ),
+                      ],
+                      if (_recentlyAddedFirst) ...[
+                        const SizedBox(width: 8),
+                        InputChip(
+                          label: const Text('Recently added'),
+                          visualDensity: VisualDensity.compact,
+                          onDeleted: () =>
+                              setState(() => _recentlyAddedFirst = false),
+                        ),
+                      ],
+                    ],
                   ),
                 ],
               ),
@@ -473,6 +560,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                               : (_query.isNotEmpty
                                     ? 'Search online catalog'
                                     : 'Clear search'),
+                          actionIcon: entries.isEmpty
+                              ? Icons.add_rounded
+                              : (_query.isNotEmpty
+                                    ? Icons.travel_explore_rounded
+                                    : Icons.filter_alt_off_rounded),
                           onAction: entries.isEmpty
                               ? () => context.push(
                                   '/entry/new/${_type?.name ?? 'book'}',
@@ -494,6 +586,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                           _type = null;
                                           _status = null;
                                           _genre = null;
+                                          _inProgressOnly = false;
+                                          _recentlyAddedFirst = false;
                                         });
                                       }),
                           icon: Icons.manage_search_rounded,
@@ -658,12 +752,24 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       );
     }
 
+    final shelfItems =
+        ref.watch(mediaEntriesProvider).asData?.value ?? const <MediaEntry>[];
+
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
       itemCount: _catalogResults.length,
       separatorBuilder: (context, index) => const SizedBox(height: 10),
       itemBuilder: (context, index) {
         final result = _catalogResults[index];
+        final normalizedTitle = result.title.trim().toLowerCase();
+        MediaEntry? existing;
+        for (final item in shelfItems) {
+          if (item.type == _catalogType &&
+              item.title.trim().toLowerCase() == normalizedTitle) {
+            existing = item;
+            break;
+          }
+        }
         final subtitle = [
           if (result.creator.isNotEmpty) result.creator,
           if (result.releaseYear != null) '${result.releaseYear}',
@@ -671,8 +777,14 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         ].join(' · ');
 
         return Card(
+          color: Colors.transparent,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(ShelfRadius.card),
+          ),
           clipBehavior: Clip.antiAlias,
-          child: Padding(
+          child: GlassContainer(
+            enableBlur: false,
             padding: const EdgeInsets.all(12),
             child: Row(
               children: [
@@ -726,11 +838,29 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                IconButton.filledTonal(
-                  tooltip: 'Add to shelf',
-                  onPressed: () => _addCatalogResultToShelf(result),
-                  icon: const Icon(Icons.add_rounded),
-                ),
+                if (existing?.id != null)
+                  IconButton.filledTonal(
+                    tooltip: 'Already on your shelf',
+                    onPressed: () => context.push('/entry/${existing!.id}'),
+                    icon: Icon(
+                      Icons.check_rounded,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                  )
+                else
+                  IconButton.filledTonal(
+                    tooltip: 'Add to shelf',
+                    onPressed: _addingCatalogIndex != null
+                        ? null
+                        : () => _addCatalogResultToShelf(result, index),
+                    icon: _addingCatalogIndex == index
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.add_rounded),
+                  ),
               ],
             ),
           ),

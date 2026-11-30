@@ -124,9 +124,18 @@ class MediaEntry {
   }
 
   String get progressLabel => switch (type) {
-    MediaType.book => '$pagesRead of $totalPages pages',
+    MediaType.book =>
+      totalPages > 0
+          ? '$pagesRead of $totalPages pages'
+          : pagesRead > 0
+          ? '$pagesRead pages read'
+          : 'No pages tracked yet',
     MediaType.series =>
-      'S$currentSeason · $currentEpisode of $totalEpisodes eps',
+      totalEpisodes > 0
+          ? 'S$currentSeason · $currentEpisode of $totalEpisodes eps'
+          : currentEpisode > 0
+          ? 'S$currentSeason · $currentEpisode eps watched'
+          : 'S$currentSeason · No episodes tracked yet',
     MediaType.movie =>
       status == MediaStatus.completed ? 'Watched' : 'Not watched yet',
   };

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/theme/app_theme.dart';
+import '../../core/widgets/glass_widgets.dart';
 import '../../core/widgets/shelf_widgets.dart';
 import '../../domain/media_entry.dart';
 import '../../domain/social_models.dart';
@@ -35,8 +37,12 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final profile = ref.watch(userProfileProvider(widget.uid));
-    return Scaffold(
-      appBar: AppBar(title: Text(profile.asData?.value?.handle ?? 'Profile')),
+    return GlassBackground(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: GlassAppBar(
+          title: Text(profile.asData?.value?.handle ?? 'Profile'),
+        ),
       body: SafeArea(
         child: profile.when(
           loading: () => const Center(child: CircularProgressIndicator()),
@@ -73,6 +79,7 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
                 ),
         ),
       ),
+      ),
     );
   }
 }
@@ -86,10 +93,12 @@ class _ProfileHeader extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final isMe = ref.watch(socialRepositoryProvider).currentUid == profile.uid;
     final stats = ref.watch(followStatsProvider(profile.uid)).asData?.value;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
+    return GlassContainer(
+      enableBlur: true,
+      blur: 16,
+      padding: const EdgeInsets.all(20),
+      glowColor: ShelfColors.secondaryViolet,
+      child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
@@ -138,7 +147,6 @@ class _ProfileHeader extends ConsumerWidget {
               _FollowButton(uid: profile.uid),
           ],
         ),
-      ),
     );
   }
 }
@@ -266,8 +274,10 @@ class FollowListScreen extends ConsumerWidget {
         : followingProvider(uid);
     final me = ref.watch(socialRepositoryProvider).currentUid;
     final title = kind == FollowListKind.followers ? 'Followers' : 'Following';
-    return Scaffold(
-      appBar: AppBar(title: Text(title)),
+    return GlassBackground(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: GlassAppBar(title: Text(title)),
       body: SafeArea(
         child: ref
             .watch(provider)
@@ -277,29 +287,53 @@ class FollowListScreen extends ConsumerWidget {
                 message: 'This list could not be loaded. Check your internet connection.',
                 onRetry: () => ref.invalidate(provider),
               ),
-              data: (people) => people.isEmpty
-                  ? Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: EmptyState(
-                        title: kind == FollowListKind.followers
-                            ? 'No followers yet'
-                            : 'Not following anyone yet',
-                        message: 'Find people from Search → People.',
-                        actionLabel: 'Find people',
-                        onAction: () => context.push('/search?scope=people'),
-                        icon: Icons.people_outline_rounded,
+              data: (people) => RefreshIndicator(
+                onRefresh: () async {
+                  ref.invalidate(provider);
+                  await ref
+                      .read(provider.future)
+                      .catchError((Object _) => const <UserProfile>[]);
+                },
+                child: people.isEmpty
+                    ? ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.all(20),
+                        children: [
+                          EmptyState(
+                            title: kind == FollowListKind.followers
+                                ? 'No followers yet'
+                                : 'Not following anyone yet',
+                            message: uid != me
+                                ? 'Nothing to show here yet.'
+                                : kind == FollowListKind.followers
+                                ? 'Share your username so friends can find and follow you.'
+                                : 'Find people from Search → People.',
+                            actionLabel:
+                                uid == me && kind == FollowListKind.following
+                                ? 'Find people'
+                                : null,
+                            actionIcon: Icons.person_search_rounded,
+                            onAction:
+                                uid == me && kind == FollowListKind.following
+                                ? () => context.push('/search?scope=people')
+                                : null,
+                            icon: Icons.people_outline_rounded,
+                          ),
+                        ],
+                      )
+                    : ListView.separated(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                        itemCount: people.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        itemBuilder: (_, index) => UserTile(
+                          profile: people[index],
+                          isMe: people[index].uid == me,
+                        ),
                       ),
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-                      itemCount: people.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (_, index) => UserTile(
-                        profile: people[index],
-                        isMe: people[index].uid == me,
-                      ),
-                    ),
+              ),
             ),
+      ),
       ),
     );
   }

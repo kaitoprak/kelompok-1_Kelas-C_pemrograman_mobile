@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/theme/app_theme.dart';
+import '../core/widgets/glass_widgets.dart';
 import '../core/widgets/shelf_widgets.dart';
 import '../domain/media_entry.dart';
 import '../providers/app_providers.dart';
@@ -89,28 +90,18 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   @override
   Widget build(BuildContext context) {
     final entries = ref.watch(mediaEntriesProvider);
-    final tint = switch (widget.type) {
-      MediaType.book => ShelfColors.book,
-      MediaType.movie => ShelfColors.movie,
-      MediaType.series => ShelfColors.series,
-    };
+    final tint = ShelfColors.mediaAccent(
+      widget.type,
+      Theme.of(context).brightness,
+    );
     return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.type.plural),
-        actions: [
-          IconButton(
-            onPressed: () => context.push('/search'),
-            tooltip: 'Search all',
-            icon: const Icon(Icons.search_rounded),
-          ),
-          const SizedBox(width: 2),
-          IconButton.filledTonal(
-            onPressed: () => context.push('/entry/new/${widget.type.name}'),
-            tooltip: 'Add ${widget.type.label.toLowerCase()}',
-            icon: const Icon(Icons.add_rounded),
-          ),
-          const SizedBox(width: 12),
-        ],
+      backgroundColor: Colors.transparent,
+      appBar: GlassAppBar(title: Text(widget.type.plural)),
+      floatingActionButton: FloatingActionButton(
+        heroTag: 'add_${widget.type.name}',
+        onPressed: () => context.push('/entry/new/${widget.type.name}'),
+        tooltip: 'Add ${widget.type.label.toLowerCase()}',
+        child: const Icon(Icons.add_rounded),
       ),
       body: SafeArea(
         child: entries.when(
@@ -134,7 +125,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               return matchesQuery &&
                   (_filters.status == null ||
                       entry.status == _filters.status) &&
-                  (_filters.genre == null || entry.genre == _filters.genre) &&
+                  (_filters.genre == null ||
+                      entry.genre.trim() == _filters.genre) &&
                   (_filters.year == null ||
                       entry.releaseYear == _filters.year) &&
                   (_filters.minimumRating == null ||
@@ -147,26 +139,23 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
                   child: Column(
                     children: [
-                      TextField(
+                      GlassTextField(
                         controller: _searchController,
                         onChanged: (value) =>
                             setState(() => _query = value.trim()),
                         textInputAction: TextInputAction.search,
-                        decoration: InputDecoration(
-                          hintText:
-                              'Search ${widget.type.plural.toLowerCase()}',
-                          prefixIcon: const Icon(Icons.search_rounded),
-                          suffixIcon: _query.isEmpty
-                              ? null
-                              : IconButton(
-                                  onPressed: () {
-                                    _searchController.clear();
-                                    setState(() => _query = '');
-                                  },
-                                  tooltip: 'Clear search',
-                                  icon: const Icon(Icons.close_rounded),
-                                ),
-                        ),
+                        hintText: 'Search ${widget.type.plural.toLowerCase()}',
+                        prefixIcon: const Icon(Icons.search_rounded),
+                        suffixIcon: _query.isEmpty
+                            ? null
+                            : IconButton(
+                                onPressed: () {
+                                  _searchController.clear();
+                                  setState(() => _query = '');
+                                },
+                                tooltip: 'Clear search',
+                                icon: const Icon(Icons.close_rounded),
+                              ),
                       ),
                       const SizedBox(height: 12),
                       SizedBox(
@@ -242,47 +231,56 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   ),
                 ),
                 Expanded(
-                  child: filtered.isEmpty
-                      ? ListView(
-                          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-                          children: [
-                            EmptyState(
-                              title: library.isEmpty
-                                  ? 'Your ${widget.type.plural.toLowerCase()} shelf is empty'
-                                  : 'No matches found',
-                              message: library.isEmpty
-                                  ? 'Add the stories you love or want to discover.'
-                                  : 'Try another search or clear your filters.',
-                              actionLabel: library.isEmpty
-                                  ? 'Add ${widget.type.label.toLowerCase()}'
-                                  : 'Clear filters',
-                              onAction: library.isEmpty
-                                  ? () => context.push(
-                                      '/entry/new/${widget.type.name}',
-                                    )
-                                  : () {
-                                      _searchController.clear();
-                                      setState(() {
-                                        _query = '';
-                                        _filters = const LibraryFilters();
-                                      });
-                                    },
-                              icon: widget.type == MediaType.movie
-                                  ? Icons.local_movies_rounded
-                                  : widget.type == MediaType.series
-                                  ? Icons.live_tv_rounded
-                                  : Icons.menu_book_rounded,
-                            ),
-                          ],
-                        )
-                      : ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-                          itemCount: filtered.length,
-                          separatorBuilder: (context, index) =>
-                              const SizedBox(height: 10),
-                          itemBuilder: (context, index) =>
-                              EntryTile(entry: filtered[index]),
-                        ),
+                  child: RefreshIndicator(
+                    onRefresh: () =>
+                        ref.read(mediaEntriesProvider.notifier).refresh(),
+                    child: filtered.isEmpty
+                        ? ListView(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding: const EdgeInsets.fromLTRB(20, 8, 20, 88),
+                            children: [
+                              EmptyState(
+                                title: library.isEmpty
+                                    ? 'Your ${widget.type.plural.toLowerCase()} shelf is empty'
+                                    : 'No matches found',
+                                message: library.isEmpty
+                                    ? 'Add the stories you love or want to discover.'
+                                    : 'Try another search or clear your filters.',
+                                actionLabel: library.isEmpty
+                                    ? 'Add ${widget.type.label.toLowerCase()}'
+                                    : 'Clear filters',
+                                actionIcon: library.isEmpty
+                                    ? Icons.add_rounded
+                                    : Icons.filter_alt_off_rounded,
+                                onAction: library.isEmpty
+                                    ? () => context.push(
+                                        '/entry/new/${widget.type.name}',
+                                      )
+                                    : () {
+                                        _searchController.clear();
+                                        setState(() {
+                                          _query = '';
+                                          _filters = const LibraryFilters();
+                                        });
+                                      },
+                                icon: widget.type == MediaType.movie
+                                    ? Icons.local_movies_rounded
+                                    : widget.type == MediaType.series
+                                    ? Icons.live_tv_rounded
+                                    : Icons.menu_book_rounded,
+                              ),
+                            ],
+                          )
+                        : ListView.separated(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding: const EdgeInsets.fromLTRB(20, 4, 20, 88),
+                            itemCount: filtered.length,
+                            separatorBuilder: (context, index) =>
+                                const SizedBox(height: 10),
+                            itemBuilder: (context, index) =>
+                                EntryTile(entry: filtered[index]),
+                          ),
+                  ),
                 ),
               ],
             );
@@ -361,6 +359,7 @@ class _FilterSheetState extends State<_FilterSheet> {
       : null;
   late double? _rating = widget.filters.minimumRating;
   late ShelfSort _sort = widget.filters.sort;
+  int _resetRevision = 0;
 
   @override
   Widget build(BuildContext context) => SafeArea(
@@ -389,6 +388,7 @@ class _FilterSheetState extends State<_FilterSheet> {
             ),
             const SizedBox(height: 8),
             DropdownButtonFormField<String>(
+              key: ValueKey('genre-$_resetRevision'),
               initialValue: _genre,
               decoration: const InputDecoration(labelText: 'Any genre'),
               items: [
@@ -407,6 +407,7 @@ class _FilterSheetState extends State<_FilterSheet> {
             ),
             const SizedBox(height: 8),
             DropdownButtonFormField<int>(
+              key: ValueKey('year-$_resetRevision'),
               initialValue: _year,
               decoration: const InputDecoration(labelText: 'Any year'),
               items: [
@@ -439,6 +440,7 @@ class _FilterSheetState extends State<_FilterSheet> {
             ),
             const SizedBox(height: 14),
             DropdownButtonFormField<ShelfSort>(
+              key: ValueKey('sort-$_resetRevision'),
               initialValue: _sort,
               decoration: const InputDecoration(labelText: 'Sort by'),
               items: ShelfSort.values
@@ -462,6 +464,7 @@ class _FilterSheetState extends State<_FilterSheet> {
                       _year = null;
                       _rating = null;
                       _sort = ShelfSort.recentlyUpdated;
+                      _resetRevision++;
                     }),
                     child: const Text('Reset'),
                   ),

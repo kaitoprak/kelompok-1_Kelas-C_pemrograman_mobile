@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/theme/app_theme.dart';
+import '../core/widgets/glass_widgets.dart';
 import '../providers/app_providers.dart';
 
 class AuthScreen extends ConsumerStatefulWidget {
@@ -17,15 +19,21 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   final _name = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
+  final _confirmPassword = TextEditingController();
   bool _registering = false;
   bool _busy = false;
   bool _obscurePassword = true;
+
+  static final _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
+  static bool _isValidEmail(String value) => _emailPattern.hasMatch(value);
 
   @override
   void dispose() {
     _name.dispose();
     _email.dispose();
     _password.dispose();
+    _confirmPassword.dispose();
     super.dispose();
   }
 
@@ -53,11 +61,55 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   }
 
   Future<void> _resetPassword() async {
-    final email = _email.text.trim();
-    if (email.isEmpty) {
-      _showMessage('Enter your email address first.');
-      return;
-    }
+    final controller = TextEditingController(text: _email.text.trim());
+    final dialogFormKey = GlobalKey<FormState>();
+    final email = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Reset password'),
+        content: Form(
+          key: dialogFormKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Enter the email address associated with your account and we will send a reset link.',
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: controller,
+                autofocus: true,
+                keyboardType: TextInputType.emailAddress,
+                autocorrect: false,
+                decoration: const InputDecoration(
+                  labelText: 'Email',
+                  prefixIcon: Icon(Icons.email_outlined),
+                ),
+                validator: (value) => _isValidEmail(value?.trim() ?? '')
+                    ? null
+                    : 'Enter a valid email address.',
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (!dialogFormKey.currentState!.validate()) return;
+              Navigator.pop(dialogContext, controller.text.trim());
+            },
+            child: const Text('Send reset link'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (email == null || email.isEmpty || !mounted) return;
     setState(() => _busy = true);
     try {
       await ref.read(authRepositoryProvider).sendPasswordResetEmail(email);
@@ -92,43 +144,80 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Center(
-                      child: SvgPicture.asset(
-                        'assets/logo/myshelf_icon.svg',
-                        width: 72,
-                        height: 72,
-                        semanticsLabel: 'MyShelf logo',
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      'MyShelf',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.headlineMedium
-                          ?.copyWith(fontWeight: FontWeight.w800),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      _registering
-                          ? 'Create an account for your personal shelf.'
-                          : 'Sign in to continue to your shelf.',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodyMedium
-                          ?.copyWith(color: colors.onSurfaceVariant),
-                    ),
-                    const SizedBox(height: 30),
+    return GlassBackground(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: GlassContainer(
+                  enableBlur: true,
+                  blur: 20,
+                  borderRadius: 24,
+                  padding: const EdgeInsets.fromLTRB(24, 28, 24, 20),
+                  glowColor: ShelfColors.primaryBlue,
+                  child: Form(
+                    key: _formKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Center(
+                          child: Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [
+                                  ShelfColors.primaryBlue.withValues(
+                                    alpha: .26,
+                                  ),
+                                  ShelfColors.secondaryViolet.withValues(
+                                    alpha: .22,
+                                  ),
+                                ],
+                              ),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: .20),
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: ShelfColors.primaryBlue.withValues(
+                                    alpha: .28,
+                                  ),
+                                  blurRadius: 24,
+                                ),
+                              ],
+                            ),
+                            child: SvgPicture.asset(
+                              'assets/logo/myshelf_icon.svg',
+                              width: 56,
+                              height: 56,
+                              semanticsLabel: 'MyShelf logo',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          'MyShelf',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.headlineMedium
+                              ?.copyWith(fontWeight: FontWeight.w800),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          _registering
+                              ? 'Create an account for your personal shelf.'
+                              : 'Sign in to continue to your shelf.',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(color: colors.onSurfaceVariant),
+                        ),
+                        const SizedBox(height: 26),
                     if (_registering) ...[
                       TextFormField(
                         controller: _name,
@@ -158,7 +247,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                       ),
                       validator: (value) {
                         final email = value?.trim() ?? '';
-                        return email.contains('@') && email.contains('.')
+                        return _isValidEmail(email)
                             ? null
                             : 'Enter a valid email address.';
                       },
@@ -167,13 +256,16 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     TextFormField(
                       controller: _password,
                       obscureText: _obscurePassword,
-                      textInputAction: TextInputAction.done,
+                      textInputAction: _registering
+                          ? TextInputAction.next
+                          : TextInputAction.done,
                       autofillHints: [
                         _registering
                             ? AutofillHints.newPassword
                             : AutofillHints.password,
                       ],
-                      onFieldSubmitted: (_) => _busy ? null : _submit(),
+                      onFieldSubmitted: (_) =>
+                          _busy || _registering ? null : _submit(),
                       decoration: InputDecoration(
                         labelText: 'Password',
                         prefixIcon: const Icon(Icons.lock_outline_rounded),
@@ -199,6 +291,29 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         return password.isEmpty ? 'Enter your password.' : null;
                       },
                     ),
+                    if (_registering) ...[
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: _confirmPassword,
+                        obscureText: _obscurePassword,
+                        textInputAction: TextInputAction.done,
+                        autofillHints: const [AutofillHints.newPassword],
+                        onFieldSubmitted: (_) => _busy ? null : _submit(),
+                        decoration: const InputDecoration(
+                          labelText: 'Confirm password',
+                          prefixIcon: Icon(Icons.lock_outline_rounded),
+                        ),
+                        validator: (value) {
+                          if (!_registering) return null;
+                          if (value == null || value.isEmpty) {
+                            return 'Confirm your password.';
+                          }
+                          return value == _password.text
+                              ? null
+                              : 'Passwords do not match.';
+                        },
+                      ),
+                    ],
                     if (!_registering)
                       Align(
                         alignment: Alignment.centerRight,
@@ -229,7 +344,11 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     TextButton(
                       onPressed: _busy
                           ? null
-                          : () => setState(() => _registering = !_registering),
+                          : () {
+                              _formKey.currentState?.reset();
+                              _confirmPassword.clear();
+                              setState(() => _registering = !_registering);
+                            },
                       child: Text(
                         _registering
                             ? 'Already have an account? Sign in'
@@ -242,6 +361,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
             ),
           ),
         ),
+      ),
+      ),
       ),
     );
   }

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/theme/app_theme.dart';
+import '../core/widgets/glass_widgets.dart';
 import '../core/widgets/shelf_widgets.dart';
 import '../domain/media_entry.dart';
 import '../providers/app_providers.dart';
@@ -22,6 +23,7 @@ class HomeScreen extends ConsumerWidget {
         ? 'Good afternoon'
         : 'Good evening';
     return Scaffold(
+      backgroundColor: Colors.transparent,
       body: SafeArea(
         child: entries.when(
           loading: () => const Center(child: CircularProgressIndicator()),
@@ -77,15 +79,38 @@ class HomeScreen extends ConsumerWidget {
                                   width: 42,
                                   height: 42,
                                   decoration: BoxDecoration(
-                                    color: Theme.of(context).colorScheme.primary
-                                        .withValues(alpha: .15),
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                      colors: [
+                                        ShelfColors.primaryBlue.withValues(
+                                          alpha: .30,
+                                        ),
+                                        ShelfColors.secondaryViolet.withValues(
+                                          alpha: .26,
+                                        ),
+                                      ],
+                                    ),
                                     borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: Colors.white.withValues(
+                                        alpha: .22,
+                                      ),
+                                    ),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: ShelfColors.primaryBlue
+                                            .withValues(alpha: .28),
+                                        blurRadius: 16,
+                                      ),
+                                    ],
                                   ),
                                   child: Icon(
                                     Icons.auto_stories_rounded,
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .primary,
+                                    color: Theme.of(context).brightness ==
+                                            Brightness.dark
+                                        ? Colors.white
+                                        : Theme.of(context).colorScheme.primary,
                                   ),
                                 ),
                                 const SizedBox(width: 11),
@@ -102,15 +127,6 @@ class HomeScreen extends ConsumerWidget {
                                   onPressed: () => context.push('/search'),
                                   tooltip: 'Search your shelf',
                                   icon: const Icon(Icons.search_rounded),
-                                ),
-                                const SizedBox(width: 4),
-                                IconButton(
-                                  onPressed: () => context.go('/profile'),
-                                  tooltip: 'Profile and settings',
-                                  icon: const Icon(
-                                    Icons.account_circle_outlined,
-                                    size: 27,
-                                  ),
                                 ),
                               ],
                             ),
@@ -137,7 +153,8 @@ class HomeScreen extends ConsumerWidget {
                             _ShelfHero(
                               total: items.length,
                               active: active.length,
-                              onSearch: () => context.push('/search'),
+                              onSearch: () =>
+                                  context.push('/search?autofocus=false'),
                             ),
                             const SizedBox(height: 24),
                             Row(
@@ -151,7 +168,11 @@ class HomeScreen extends ConsumerWidget {
                                       )
                                       .length,
                                   icon: Icons.menu_book_rounded,
-                                  color: ShelfColors.book,
+                                  color: ShelfColors.mediaAccent(
+                                    MediaType.book,
+                                    Theme.of(context).brightness,
+                                  ),
+                                  onTap: () => context.go('/books'),
                                 ),
                                 const SizedBox(width: 10),
                                 StatCard(
@@ -163,7 +184,11 @@ class HomeScreen extends ConsumerWidget {
                                       )
                                       .length,
                                   icon: Icons.local_movies_rounded,
-                                  color: ShelfColors.movie,
+                                  color: ShelfColors.mediaAccent(
+                                    MediaType.movie,
+                                    Theme.of(context).brightness,
+                                  ),
+                                  onTap: () => context.go('/movies'),
                                 ),
                                 const SizedBox(width: 10),
                                 StatCard(
@@ -175,63 +200,13 @@ class HomeScreen extends ConsumerWidget {
                                       )
                                       .length,
                                   icon: Icons.live_tv_rounded,
-                                  color: ShelfColors.series,
+                                  color: ShelfColors.mediaAccent(
+                                    MediaType.series,
+                                    Theme.of(context).brightness,
+                                  ),
+                                  onTap: () => context.go('/series'),
                                 ),
                               ],
-                            ),
-                            const SizedBox(height: 10),
-                            Card(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 14,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      width: 36,
-                                      height: 36,
-                                      decoration: BoxDecoration(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .primary
-                                            .withValues(alpha: .13),
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: Icon(
-                                        Icons.timelapse_rounded,
-                                        size: 18,
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .primary,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Text(
-                                        'In progress',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodyMedium
-                                            ?.copyWith(
-                                              color: Theme.of(context)
-                                                  .colorScheme
-                                                  .onSurfaceVariant,
-                                            ),
-                                      ),
-                                    ),
-                                    Text(
-                                      '${active.length}',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleMedium
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w800,
-                                          ),
-                                    ),
-                                  ],
-                                ),
-                              ),
                             ),
                             const SizedBox(height: 28),
                             const SectionHeading('Quick add'),
@@ -241,21 +216,30 @@ class HomeScreen extends ConsumerWidget {
                                 _QuickAdd(
                                   type: MediaType.book,
                                   icon: Icons.menu_book_rounded,
-                                  tint: ShelfColors.book,
+                                  tint: ShelfColors.mediaAccent(
+                                    MediaType.book,
+                                    Theme.of(context).brightness,
+                                  ),
                                   onTap: () => context.push('/entry/new/book'),
                                 ),
                                 const SizedBox(width: 10),
                                 _QuickAdd(
                                   type: MediaType.movie,
                                   icon: Icons.local_movies_rounded,
-                                  tint: ShelfColors.movie,
+                                  tint: ShelfColors.mediaAccent(
+                                    MediaType.movie,
+                                    Theme.of(context).brightness,
+                                  ),
                                   onTap: () => context.push('/entry/new/movie'),
                                 ),
                                 const SizedBox(width: 10),
                                 _QuickAdd(
                                   type: MediaType.series,
                                   icon: Icons.live_tv_rounded,
-                                  tint: ShelfColors.series,
+                                  tint: ShelfColors.mediaAccent(
+                                    MediaType.series,
+                                    Theme.of(context).brightness,
+                                  ),
                                   onTap: () =>
                                       context.push('/entry/new/series'),
                                 ),
@@ -266,7 +250,8 @@ class HomeScreen extends ConsumerWidget {
                             SectionHeading(
                               'In progress',
                               actionLabel: active.isNotEmpty ? 'See all' : null,
-                              onAction: () => context.push('/search'),
+                              onAction: () =>
+                                  context.push('/search?preset=inProgress'),
                             ),
                             const SizedBox(height: 10),
                             if (active.isEmpty)
@@ -274,7 +259,7 @@ class HomeScreen extends ConsumerWidget {
                                 title: 'Nothing in progress yet',
                                 message: 'Add a book, film, or series and pick up where you left off.',
                                 actionLabel: 'Add something',
-                                onAction: () => context.push('/entry/new/book'),
+                                onAction: () => _showQuickAddSheet(context),
                                 icon: Icons.timelapse_rounded,
                               )
                             else
@@ -295,7 +280,8 @@ class HomeScreen extends ConsumerWidget {
                             SectionHeading(
                               'Recently added',
                               actionLabel: recent.isNotEmpty ? 'Browse' : null,
-                              onAction: () => context.push('/search'),
+                              onAction: () =>
+                                  context.push('/search?preset=recentlyAdded'),
                             ),
                             const SizedBox(height: 10),
                             if (recent.isEmpty)
@@ -303,7 +289,7 @@ class HomeScreen extends ConsumerWidget {
                                 title: 'Your shelf starts here',
                                 message: 'Keep the books you want to read and the stories you want to remember in one place.',
                                 actionLabel: 'Add your first item',
-                                onAction: () => context.push('/entry/new/book'),
+                                onAction: () => _showQuickAddSheet(context),
                               )
                             else
                               ...recent
@@ -325,7 +311,8 @@ class HomeScreen extends ConsumerWidget {
                               actionLabel: completed.isNotEmpty
                                   ? 'Search history'
                                   : null,
-                              onAction: () => context.push('/search'),
+                              onAction: () =>
+                                  context.push('/search?preset=completed'),
                             ),
                             const SizedBox(height: 10),
                             if (completed.isEmpty)
@@ -362,6 +349,70 @@ class HomeScreen extends ConsumerWidget {
       ),
     );
   }
+
+  static Future<void> _showQuickAddSheet(BuildContext context) async {
+    final selected = await showModalBottomSheet<MediaType>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text(
+                'What would you like to add?',
+                style: Theme.of(
+                  sheetContext,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+              ),
+            ),
+            ListTile(
+              leading: Icon(
+                Icons.menu_book_rounded,
+                color: ShelfColors.mediaAccent(
+                  MediaType.book,
+                  Theme.of(sheetContext).brightness,
+                ),
+              ),
+              title: const Text('Book'),
+              subtitle: const Text('Track pages, author, and reading notes'),
+              onTap: () => Navigator.pop(sheetContext, MediaType.book),
+            ),
+            ListTile(
+              leading: Icon(
+                Icons.local_movies_rounded,
+                color: ShelfColors.mediaAccent(
+                  MediaType.movie,
+                  Theme.of(sheetContext).brightness,
+                ),
+              ),
+              title: const Text('Movie'),
+              subtitle: const Text('Log films you want to watch or watched'),
+              onTap: () => Navigator.pop(sheetContext, MediaType.movie),
+            ),
+            ListTile(
+              leading: Icon(
+                Icons.live_tv_rounded,
+                color: ShelfColors.mediaAccent(
+                  MediaType.series,
+                  Theme.of(sheetContext).brightness,
+                ),
+              ),
+              title: const Text('Series'),
+              subtitle: const Text('Keep track of seasons and episodes'),
+              onTap: () => Navigator.pop(sheetContext, MediaType.series),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (selected != null && context.mounted) {
+      context.push('/entry/new/${selected.name}');
+    }
+  }
 }
 
 class _ShelfHero extends StatelessWidget {
@@ -380,23 +431,23 @@ class _ShelfHero extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final showIllustration = constraints.maxWidth >= 360;
-        return Container(
-          width: double.infinity,
+        return GlassContainer(
+          enableBlur: true,
+          blur: 20,
+          borderRadius: 24,
           padding: const EdgeInsets.all(22),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(24),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: dark
-                  ? const [Color(0xFF26342D), Color(0xFF1B2420)]
-                  : const [Color(0xFFE2EEE5), Color(0xFFD9E6DC)],
-            ),
-            border: Border.all(
-              color: Theme.of(context).colorScheme.primary
-                  .withValues(alpha: .16),
-            ),
-          ),
+          glowColor: ShelfColors.primaryBlue,
+          gradientColors: dark
+              ? [
+                  ShelfColors.primaryBlue.withValues(alpha: .20),
+                  ShelfColors.secondaryViolet.withValues(alpha: .14),
+                  Colors.white.withValues(alpha: .06),
+                ]
+              : [
+                  ShelfColors.primaryBlue.withValues(alpha: .14),
+                  ShelfColors.secondaryViolet.withValues(alpha: .08),
+                  Colors.white.withValues(alpha: .88),
+                ],
           child: Row(
             children: [
               Expanded(
@@ -406,11 +457,11 @@ class _ShelfHero extends StatelessWidget {
                     Text(
                       'YOUR PERSONAL LIBRARY',
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        letterSpacing: 1.25,
+                        letterSpacing: 1.35,
                         fontWeight: FontWeight.w800,
                         color: dark
-                            ? ShelfColors.sage
-                            : const Color(0xFF42694F),
+                            ? ShelfColors.accentCyan
+                            : Theme.of(context).colorScheme.primary,
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -421,7 +472,7 @@ class _ShelfHero extends StatelessWidget {
                       style: Theme.of(context).textTheme.headlineSmall
                           ?.copyWith(
                             fontWeight: FontWeight.w800,
-                            height: 1.06,
+                            height: 1.08,
                             letterSpacing: -.4,
                           ),
                     ),
@@ -435,10 +486,10 @@ class _ShelfHero extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    FilledButton.tonalIcon(
+                    GlassButton(
                       onPressed: onSearch,
-                      icon: const Icon(Icons.search_rounded, size: 18),
-                      label: const Text('Explore shelf'),
+                      icon: Icons.search_rounded,
+                      label: 'Explore shelf',
                     ),
                   ],
                 ),
@@ -453,24 +504,24 @@ class _ShelfHero extends StatelessWidget {
                     children: [
                       Transform.rotate(
                         angle: -.18,
-                        child: _BookSpine(
-                          color: const Color(0xFFB6C9BC),
+                        child: const _BookSpine(
+                          color: ShelfColors.primaryBlue,
                           height: 93,
                           width: 53,
                         ),
                       ),
                       Transform.rotate(
                         angle: .13,
-                        child: _BookSpine(
-                          color: const Color(0xFFD6B98D),
+                        child: const _BookSpine(
+                          color: ShelfColors.secondaryViolet,
                           height: 108,
                           width: 58,
                         ),
                       ),
                       Transform.rotate(
                         angle: .39,
-                        child: _BookSpine(
-                          color: const Color(0xFF9DB7A5),
+                        child: const _BookSpine(
+                          color: ShelfColors.accentCyan,
                           height: 82,
                           width: 50,
                         ),
@@ -540,39 +591,39 @@ class _QuickAdd extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Expanded(
-    child: Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
-          child: Column(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: tint.withValues(alpha: .15),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(icon, color: tint, size: 21),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                type.label,
-                style: Theme.of(context).textTheme.labelLarge
-                    ?.copyWith(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                'Add new',
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
+    child: GlassCard(
+      enableBlur: true,
+      blur: 12,
+      glowColor: tint,
+      onTap: onTap,
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+      child: Column(
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: tint.withValues(alpha: .18),
+              shape: BoxShape.circle,
+              border: Border.all(color: tint.withValues(alpha: .35)),
+            ),
+            child: Icon(icon, color: tint, size: 21),
           ),
-        ),
+          const SizedBox(height: 8),
+          Text(
+            type.label,
+            style: Theme.of(
+              context,
+            ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Add new',
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
       ),
     ),
   );

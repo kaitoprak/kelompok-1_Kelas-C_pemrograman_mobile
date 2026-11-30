@@ -33,4 +33,12 @@ class AuthRepository {
       _firebaseAuth.sendPasswordResetEmail(email: email.trim());
 
   Future<void> signOut() => _firebaseAuth.signOut();
+
+  Future<void> deleteAccount() async {
+    final user = _firebaseAuth.currentUser;
+    if (user == null) {
+      throw StateError('No signed-in account to delete.');
+    }
+    await user.delete();
+  }
 }
