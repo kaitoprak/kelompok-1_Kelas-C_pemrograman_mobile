@@ -168,23 +168,27 @@ final profileNameProvider =
     );
 
 class ProfileNameController extends AsyncNotifier<String> {
-  static const _key = 'profile_name';
+  static const _keyPrefix = 'profile_name';
   final _preferences = SharedPreferencesAsync();
+
+  String _storageKey(String? uid) =>
+      uid == null ? _keyPrefix : '${_keyPrefix}_$uid';
 
   @override
   Future<String> build() async {
     final user = ref.watch(authStateProvider).asData?.value;
     return user?.displayName?.trim().isNotEmpty == true
         ? user!.displayName!.trim()
-        : user?.email?.split('@').first ??
-              await _preferences.getString(_key) ??
+        : await _preferences.getString(_storageKey(user?.uid)) ??
+              user?.email?.split('@').first ??
               'Reader';
   }
 
   Future<void> setName(String value) async {
     final name = value.trim().isEmpty ? 'Reader' : value.trim();
-    await _preferences.setString(_key, name);
-    await ref.read(firebaseAuthProvider).currentUser?.updateDisplayName(name);
+    final user = ref.read(firebaseAuthProvider).currentUser;
+    await _preferences.setString(_storageKey(user?.uid), name);
+    await user?.updateDisplayName(name);
     state = AsyncData(name);
   }
 }

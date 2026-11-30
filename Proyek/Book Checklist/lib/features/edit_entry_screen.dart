@@ -6,12 +6,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../core/utils/error_messages.dart';
 import '../core/utils/image_storage.dart';
 import '../core/widgets/media_cover.dart';
 import '../core/widgets/rating_stars.dart';
 import '../data/media_catalog_service.dart';
 import '../domain/media_entry.dart';
 import '../providers/app_providers.dart';
+import '../providers/social_providers.dart';
 import 'barcode_scanner_screen.dart';
 
 class EditEntryScreen extends ConsumerStatefulWidget {
@@ -69,7 +71,9 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
   String? _catalogSearchError;
   List<MediaSearchResult> _catalogResults = const [];
   Timer? _catalogSearchDebounce;
+  Timer? _imageUrlDebounce;
   int _catalogSearchGeneration = 0;
+  String _previewImageUrl = '';
 
   MediaEntry? get _entry => widget.entry;
 
@@ -120,6 +124,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
     _status = entry?.status ?? statusesFor(widget.type).first;
     _visibility = entry?.visibility ?? MediaVisibility.private;
     _imagePath = entry?.imagePath;
+    _previewImageUrl = _validPreviewUrl(_imageUrl.text);
     _startedAt = entry?.startedAt;
     _completedAt = entry?.completedAt;
   }
@@ -127,6 +132,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
   @override
   void dispose() {
     _catalogSearchDebounce?.cancel();
+    _imageUrlDebounce?.cancel();
     _catalogSearchGeneration++;
     for (final controller in [
       _title,
@@ -166,8 +172,8 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
     try {
       final image = await ImagePicker().pickImage(
         source: ImageSource.gallery,
-        imageQuality: 86,
-        maxWidth: 1800,
+        imageQuality: 75,
+        maxWidth: 900,
       );
       if (image == null || !mounted) return;
       final bytes = await image.readAsBytes();
@@ -180,9 +186,13 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
       if (mounted) setState(() => _imagePath = destination);
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Could not add image: $error')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              friendlyErrorMessage(error, action: 'Could not add image'),
+            ),
+          ),
+        );
       }
     }
   }
@@ -311,6 +321,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
           _genre.text = details.genre;
           _year.text = details.releaseYear?.toString() ?? '';
           _imageUrl.text = details.imageUrl;
+          _previewImageUrl = _validPreviewUrl(details.imageUrl);
           _duration.text = _countText(details.durationMinutes);
           _synopsis.text = details.synopsis;
         });
@@ -358,6 +369,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
       _genre.text = result.genre;
       _year.text = result.releaseYear?.toString() ?? '';
       _imageUrl.text = result.imageUrl;
+      _previewImageUrl = _validPreviewUrl(result.imageUrl);
       _synopsis.text = result.synopsis;
       _totalPages.text = _countText(result.totalPages);
       _duration.text = _countText(result.durationMinutes);
@@ -398,6 +410,29 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
         _selectCatalogResult(result);
       },
     );
+  }
+
+  static String _validPreviewUrl(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.isEmpty) {
+      return '';
+    }
+    return trimmed;
+  }
+
+  void _onImageUrlChanged(String value) {
+    _imageUrlDebounce?.cancel();
+    _imageUrlDebounce = Timer(const Duration(milliseconds: 400), () {
+      if (!mounted) return;
+      final next = _validPreviewUrl(value);
+      if (next != _previewImageUrl) {
+        setState(() => _previewImageUrl = next);
+      }
+    });
   }
 
   String _countText(int count) => count == 0 ? '' : '$count';
@@ -491,6 +526,11 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
     );
 
     final messenger = ScaffoldMessenger.of(context);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final uid = ref.read(authStateProvider).asData?.value?.uid;
+    final affectsPublicShelf =
+        entry.visibility == MediaVisibility.public ||
+        _entry?.visibility == MediaVisibility.public;
     final saveFuture = ref.read(mediaEntriesProvider.notifier).save(entry);
     final successMessage = _isNew
         ? '${widget.type.label} added to your shelf'
@@ -502,6 +542,9 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
     unawaited(
       saveFuture
           .then<void>((_) {
+            if (affectsPublicShelf && uid != null) {
+              container.invalidate(publicShelfProvider(uid));
+            }
             if (messenger.mounted) {
               messenger.hideCurrentSnackBar();
               messenger.showSnackBar(SnackBar(content: Text(successMessage)));
@@ -511,7 +554,11 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
             if (messenger.mounted) {
               messenger.hideCurrentSnackBar();
               messenger.showSnackBar(
-                SnackBar(content: Text('Could not save: $error')),
+                SnackBar(
+                  content: Text(
+                    friendlyErrorMessage(error, action: 'Could not save'),
+                  ),
+                ),
               );
             }
           }),
@@ -747,7 +794,7 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
                     MediaCover(
                       type: widget.type,
                       imagePath: _imagePath,
-                      imageUrl: _imageUrl.text,
+                      imageUrl: _previewImageUrl,
                       width: 76,
                       height: 100,
                     ),
@@ -763,6 +810,18 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
                               label: const Text('Choose from photos'),
                             ),
                           ),
+                          if (_imagePath != null) ...[
+                            const SizedBox(height: 6),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton.icon(
+                                onPressed: () =>
+                                    setState(() => _imagePath = null),
+                                icon: const Icon(Icons.delete_outline_rounded),
+                                label: const Text('Remove photo'),
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 8),
                           _field(
                             _imageUrl,
@@ -776,12 +835,13 @@ class _EditEntryScreenState extends ConsumerState<EditEntryScreen> {
                               if (uri == null ||
                                   !uri.hasScheme ||
                                   (uri.scheme != 'http' &&
-                                      uri.scheme != 'https')) {
+                                      uri.scheme != 'https') ||
+                                  uri.host.isEmpty) {
                                 return 'Enter a valid URL (http or https)';
                               }
                               return null;
                             },
-                            onChanged: (_) => setState(() {}),
+                            onChanged: _onImageUrlChanged,
                           ),
                         ],
                       ),

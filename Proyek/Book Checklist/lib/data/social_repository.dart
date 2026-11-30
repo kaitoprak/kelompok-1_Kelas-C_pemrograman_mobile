@@ -224,9 +224,9 @@ class FirestoreSocialRepository implements SocialRepository {
   Future<List<PublicMediaEntry>> publicShelf(String uid) async {
     final snapshot = await _publicMedia
         .where('owner_id', isEqualTo: uid)
+        .orderBy('shared_at', descending: true)
         .limit(_listLimit)
         .get();
-    // Sorted here rather than with orderBy, so no composite index is needed.
     return _parseAndSort(snapshot.docs);
   }
 
@@ -238,7 +238,8 @@ class FirestoreSocialRepository implements SocialRepository {
     for (final chunk in chunked(followed, _inLimit)) {
       final snapshot = await _publicMedia
           .where('owner_id', whereIn: chunk)
-          .limit(_listLimit)
+          .orderBy('shared_at', descending: true)
+          .limit(limit)
           .get();
       entries.addAll(_parseAndSort(snapshot.docs));
     }

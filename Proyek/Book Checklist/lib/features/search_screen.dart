@@ -308,6 +308,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               ..sort();
         final statuses = entries.map((entry) => entry.status).toSet().toList()
           ..sort((a, b) => a.label.compareTo(b.label));
+        final selectedStatus = statuses.contains(_status) ? _status : null;
+        final selectedGenre = genres.contains(_genre) ? _genre : null;
         final results = entries.where((entry) {
           final query = _query.toLowerCase();
           final matchesText =
@@ -321,8 +323,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               ].any((value) => value.toLowerCase().contains(query));
           return matchesText &&
               (_type == null || entry.type == _type) &&
-              (_status == null || entry.status == _status) &&
-              (_genre == null || entry.genre == _genre);
+              (selectedStatus == null || entry.status == selectedStatus) &&
+              (selectedGenre == null || entry.genre == selectedGenre);
         }).toList();
         results.sort(
           (a, b) => _ratingFirst
@@ -364,7 +366,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     children: [
                       Expanded(
                         child: DropdownButtonFormField<MediaStatus>(
-                          initialValue: _status,
+                          initialValue: selectedStatus,
                           isExpanded: true,
                           decoration: const InputDecoration(
                             labelText: 'Status',
@@ -394,7 +396,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: DropdownButtonFormField<String>(
-                          initialValue: _genre,
+                          initialValue: selectedGenre,
                           isExpanded: true,
                           decoration: const InputDecoration(
                             labelText: 'Genre',

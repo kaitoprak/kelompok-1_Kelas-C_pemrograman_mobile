@@ -15,7 +15,7 @@ import 'features/auth_screen.dart';
 import 'features/social/user_profile_screen.dart';
 import 'providers/app_providers.dart';
 
-final _router = GoRouter(
+GoRouter _createRouter() => GoRouter(
   initialLocation: '/home',
   routes: [
     StatefulShellRoute.indexedStack(
@@ -154,14 +154,36 @@ class MyShelfApp extends ConsumerWidget {
                   themeMode: mode,
                   home: const AuthScreen(),
                 )
-              : MaterialApp.router(
-                  title: 'MyShelf',
-                  debugShowCheckedModeBanner: false,
-                  theme: shelfTheme(Brightness.light),
-                  darkTheme: shelfTheme(Brightness.dark),
-                  themeMode: mode,
-                  routerConfig: _router,
-                ),
+              : _SignedInApp(key: ValueKey(user.uid), mode: mode),
         );
   }
+}
+
+class _SignedInApp extends StatefulWidget {
+  const _SignedInApp({super.key, required this.mode});
+
+  final ThemeMode mode;
+
+  @override
+  State<_SignedInApp> createState() => _SignedInAppState();
+}
+
+class _SignedInAppState extends State<_SignedInApp> {
+  late final GoRouter _router = _createRouter();
+
+  @override
+  void dispose() {
+    _router.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp.router(
+    title: 'MyShelf',
+    debugShowCheckedModeBanner: false,
+    theme: shelfTheme(Brightness.light),
+    darkTheme: shelfTheme(Brightness.dark),
+    themeMode: widget.mode,
+    routerConfig: _router,
+  );
 }

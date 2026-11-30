@@ -82,41 +82,45 @@ service cloud.firestore {
         (resource == null || resource.data.followerId == request.auth.uid);
     }
 
+    function validPublicMedia(entryKey) {
+      return entryKey.matches('^' + request.auth.uid + '_.+$') &&
+        request.resource.data.keys().hasOnly([
+          'owner_id', 'type', 'title', 'creator', 'image_url', 'genre',
+          'release_year', 'duration_minutes', 'synopsis',
+          'total_seasons', 'total_episodes', 'shared_at'
+        ]) &&
+        request.resource.data.owner_id == request.auth.uid &&
+        request.resource.data.type in ['book', 'movie', 'series'] &&
+        request.resource.data.title is string &&
+        request.resource.data.title.size() > 0 &&
+        request.resource.data.title.size() <= 250 &&
+        request.resource.data.creator is string &&
+        request.resource.data.creator.size() <= 250 &&
+        request.resource.data.image_url is string &&
+        request.resource.data.image_url.size() <= 2048 &&
+        (request.resource.data.image_url == '' ||
+          request.resource.data.image_url.matches('^https?://.+')) &&
+        request.resource.data.genre is string &&
+        request.resource.data.genre.size() <= 100 &&
+        (request.resource.data.release_year == null ||
+          request.resource.data.release_year is int) &&
+        request.resource.data.duration_minutes is int &&
+        request.resource.data.duration_minutes >= 0 &&
+        request.resource.data.synopsis is string &&
+        request.resource.data.synopsis.size() <= 5000 &&
+        request.resource.data.total_seasons is int &&
+        request.resource.data.total_seasons >= 0 &&
+        request.resource.data.total_episodes is int &&
+        request.resource.data.total_episodes >= 0 &&
+        request.resource.data.shared_at == request.time;
+    }
+
     match /public_media/{entryKey} {
       allow read: if signedIn();
-      allow create: if signedIn() &&
-        request.resource.data.keys().hasOnly([
-          'owner_id', 'type', 'title', 'creator', 'image_url', 'genre',
-          'release_year', 'duration_minutes', 'synopsis',
-          'total_seasons', 'total_episodes', 'shared_at'
-        ]) &&
-        request.resource.data.owner_id == request.auth.uid &&
-        request.resource.data.type in ['book', 'movie', 'series'] &&
-        request.resource.data.title is string &&
-        request.resource.data.title.size() > 0 &&
-        request.resource.data.title.size() <= 250 &&
-        request.resource.data.creator is string &&
-        request.resource.data.image_url is string &&
-        request.resource.data.genre is string &&
-        request.resource.data.synopsis is string &&
-        request.resource.data.synopsis.size() <= 5000;
+      allow create: if signedIn() && validPublicMedia(entryKey);
       allow update: if signedIn() &&
         resource.data.owner_id == request.auth.uid &&
-        request.resource.data.owner_id == request.auth.uid &&
-        request.resource.data.keys().hasOnly([
-          'owner_id', 'type', 'title', 'creator', 'image_url', 'genre',
-          'release_year', 'duration_minutes', 'synopsis',
-          'total_seasons', 'total_episodes', 'shared_at'
-        ]) &&
-        request.resource.data.type in ['book', 'movie', 'series'] &&
-        request.resource.data.title is string &&
-        request.resource.data.title.size() > 0 &&
-        request.resource.data.title.size() <= 250 &&
-        request.resource.data.creator is string &&
-        request.resource.data.image_url is string &&
-        request.resource.data.genre is string &&
-        request.resource.data.synopsis is string &&
-        request.resource.data.synopsis.size() <= 5000;
+        validPublicMedia(entryKey);
       // Deleting a copy that does not exist is a harmless no-op (resource is
       // null then); only the owner may delete an existing one.
       allow delete: if signedIn() &&

@@ -353,8 +353,12 @@ class _FilterSheet extends StatefulWidget {
 
 class _FilterSheetState extends State<_FilterSheet> {
   late MediaStatus? _status = widget.filters.status;
-  late String? _genre = widget.filters.genre;
-  late int? _year = widget.filters.year;
+  late String? _genre = widget.genres.contains(widget.filters.genre)
+      ? widget.filters.genre
+      : null;
+  late int? _year = widget.years.contains(widget.filters.year)
+      ? widget.filters.year
+      : null;
   late double? _rating = widget.filters.minimumRating;
   late ShelfSort _sort = widget.filters.sort;
 

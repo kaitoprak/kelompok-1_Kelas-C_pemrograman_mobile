@@ -76,15 +76,17 @@ class _FirebaseBootstrapState extends State<FirebaseBootstrap> {
                     const Icon(Icons.cloud_off_outlined, size: 44),
                     const SizedBox(height: 16),
                     const Text(
-                      'Firebase could not be initialized. Check the Firebase '
-                      'dart-defines and try again.',
+                      'Firebase could not be initialized. Check your '
+                      'configuration and try again.',
                       textAlign: TextAlign.center,
                     ),
-                    const SizedBox(height: 8),
-                    SelectableText(
-                      '${snapshot.error}',
-                      textAlign: TextAlign.center,
-                    ),
+                    if (kDebugMode) ...[
+                      const SizedBox(height: 8),
+                      SelectableText(
+                        '${snapshot.error}',
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
                     const SizedBox(height: 16),
                     FilledButton(
                       onPressed: () => setState(_initialize),

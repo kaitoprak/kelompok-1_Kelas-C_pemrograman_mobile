@@ -6,6 +6,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../core/theme/app_theme.dart';
+import '../core/utils/error_messages.dart';
 import '../core/utils/share_content.dart';
 import '../core/widgets/shelf_widgets.dart';
 import '../domain/media_entry.dart';
@@ -346,7 +347,12 @@ class ProfileScreen extends ConsumerWidget {
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
-                              content: Text('Could not sign out: $error'),
+                              content: Text(
+                                friendlyErrorMessage(
+                                  error,
+                                  action: 'Could not sign out',
+                                ),
+                              ),
                             ),
                           );
                         }
@@ -435,7 +441,11 @@ class ProfileScreen extends ConsumerWidget {
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Backup could not be created: $error')),
+          SnackBar(
+            content: Text(
+              friendlyErrorMessage(error, action: 'Backup could not be created'),
+            ),
+          ),
         );
       }
     }
@@ -452,7 +462,14 @@ class ProfileScreen extends ConsumerWidget {
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not share shelf summary: $error')),
+          SnackBar(
+            content: Text(
+              friendlyErrorMessage(
+                error,
+                action: 'Could not share shelf summary',
+              ),
+            ),
+          ),
         );
       }
     }
@@ -477,7 +494,14 @@ class ProfileScreen extends ConsumerWidget {
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not schedule reminder: $error')),
+          SnackBar(
+            content: Text(
+              friendlyErrorMessage(
+                error,
+                action: 'Could not schedule reminder',
+              ),
+            ),
+          ),
         );
       }
     }
@@ -492,7 +516,14 @@ class ProfileScreen extends ConsumerWidget {
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not disable reminder: $error')),
+          SnackBar(
+            content: Text(
+              friendlyErrorMessage(
+                error,
+                action: 'Could not disable reminder',
+              ),
+            ),
+          ),
         );
       }
     }

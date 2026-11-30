@@ -13,6 +13,6 @@ ImageProvider<Object>? localImageProvider(String source) {
       return null;
     }
   }
-  final file = File(source);
-  return file.existsSync() ? FileImage(file) : null;
+  if (source.trim().isEmpty) return null;
+  return FileImage(File(source));
 }

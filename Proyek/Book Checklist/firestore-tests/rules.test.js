@@ -189,4 +189,80 @@ describe('shelves', () => {
     batch.set(doc(firestore, 'users/alice/media/m1'), { title: 'Dune', visibility: 'private' });
     await assertSucceeds(batch.commit());
   });
+
+  test('a user can create a valid public_media copy under their own uid prefix', async () => {
+    await assertSucceeds(
+      setDoc(doc(db('alice'), 'public_media/alice_m1'), {
+        owner_id: 'alice',
+        type: 'book',
+        title: 'Dune',
+        creator: 'Frank Herbert',
+        image_url: 'https://example.com/dune.jpg',
+        genre: 'Sci-Fi',
+        release_year: 1965,
+        duration_minutes: 0,
+        synopsis: 'Desert planet.',
+        total_seasons: 0,
+        total_episodes: 0,
+        shared_at: serverTimestamp(),
+      }),
+    );
+  });
+
+  test('a user cannot squat on another user public_media document id', async () => {
+    await assertFails(
+      setDoc(doc(db('mallory'), 'public_media/alice_m1'), {
+        owner_id: 'mallory',
+        type: 'book',
+        title: 'Spoofed',
+        creator: '',
+        image_url: '',
+        genre: '',
+        release_year: null,
+        duration_minutes: 0,
+        synopsis: '',
+        total_seasons: 0,
+        total_episodes: 0,
+        shared_at: serverTimestamp(),
+      }),
+    );
+  });
+
+  test('public_media rejects forged shared_at timestamps', async () => {
+    await assertFails(
+      setDoc(doc(db('alice'), 'public_media/alice_m2'), {
+        owner_id: 'alice',
+        type: 'book',
+        title: 'Future Book',
+        creator: '',
+        image_url: '',
+        genre: '',
+        release_year: null,
+        duration_minutes: 0,
+        synopsis: '',
+        total_seasons: 0,
+        total_episodes: 0,
+        shared_at: new Date('2099-01-01T00:00:00Z'),
+      }),
+    );
+  });
+
+  test('public_media rejects non-http(s) image_url schemes', async () => {
+    await assertFails(
+      setDoc(doc(db('alice'), 'public_media/alice_m3'), {
+        owner_id: 'alice',
+        type: 'book',
+        title: 'Bad Image',
+        creator: '',
+        image_url: 'javascript:alert(1)',
+        genre: '',
+        release_year: null,
+        duration_minutes: 0,
+        synopsis: '',
+        total_seasons: 0,
+        total_episodes: 0,
+        shared_at: serverTimestamp(),
+      }),
+    );
+  });
 });

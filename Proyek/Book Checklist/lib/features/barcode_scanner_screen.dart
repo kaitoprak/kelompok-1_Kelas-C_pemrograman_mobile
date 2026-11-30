@@ -30,7 +30,36 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
     body: Stack(
       fit: StackFit.expand,
       children: [
-        MobileScanner(onDetect: _onDetect),
+        MobileScanner(
+          onDetect: _onDetect,
+          errorBuilder: (context, error) {
+            final message = switch (error.errorCode) {
+              MobileScannerErrorCode.permissionDenied =>
+                'Camera permission is required to scan book barcodes. '
+                    'Enable camera access in your device settings and try again.',
+              MobileScannerErrorCode.unsupported =>
+                'Barcode scanning is not supported on this device.',
+              _ => 'Could not start the camera. Please try again.',
+            };
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.videocam_off_outlined,
+                      size: 44,
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(message, textAlign: TextAlign.center),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
         Align(
           alignment: Alignment.bottomCenter,
           child: SafeArea(

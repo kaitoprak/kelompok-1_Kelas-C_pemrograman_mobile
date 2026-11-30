@@ -26,6 +26,8 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Scan book ISBN barcodes to fill in book details automatically.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Choose a cover or poster image for an item on your MyShelf.</string>
 	<key>UIApplicationSceneManifest</key>

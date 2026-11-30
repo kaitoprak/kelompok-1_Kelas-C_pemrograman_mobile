@@ -55,3 +55,8 @@ docs/
 functions/lib/
 # Local run secrets (copy env.example.json to env.json)
 env.json
+
+# Android release signing credentials
+android/key.properties
+*.jks
+*.keystore

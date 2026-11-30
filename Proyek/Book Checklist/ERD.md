@@ -54,10 +54,10 @@ erDiagram
         real rating "Rating opsional"
         string notes "Catatan pribadi"
         string visibility "private atau public"
-        timestamp started_at "Waktu mulai"
-        timestamp completed_at "Waktu selesai"
-        timestamp created_at "Waktu dibuat"
-        timestamp updated_at "Waktu diperbarui"
+        integer started_at "Epoch milidetik (opsional)"
+        integer completed_at "Epoch milidetik (opsional)"
+        integer created_at "Epoch milidetik"
+        integer updated_at "Epoch milidetik"
     }
 
     PUBLIC_MEDIA_ENTRY {

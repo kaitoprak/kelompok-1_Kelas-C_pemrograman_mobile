@@ -8,9 +8,11 @@ import '../core/theme/app_theme.dart';
 import '../core/widgets/media_cover.dart';
 import '../core/widgets/rating_stars.dart';
 import '../core/widgets/shelf_widgets.dart';
+import '../core/utils/error_messages.dart';
 import '../core/utils/share_content.dart';
 import '../domain/media_entry.dart';
 import '../providers/app_providers.dart';
+import '../providers/social_providers.dart';
 
 class EntryDetailScreen extends ConsumerWidget {
   const EntryDetailScreen({super.key, required this.id});
@@ -400,6 +402,10 @@ class _DetailView extends ConsumerWidget {
     if (confirm != true || entry.id == null || !context.mounted) return;
     try {
       await ref.read(mediaEntriesProvider.notifier).delete(entry.id!);
+      if (entry.visibility == MediaVisibility.public) {
+        final uid = ref.read(authStateProvider).asData?.value?.uid;
+        if (uid != null) ref.invalidate(publicShelfProvider(uid));
+      }
     } catch (error) {
       if (!context.mounted) return;
       _showActionError(context, 'Could not remove item from your shelf', error);
@@ -415,8 +421,9 @@ class _DetailView extends ConsumerWidget {
 
   void _showActionError(BuildContext context, String message, Object error) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('$message: $error')));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(friendlyErrorMessage(error, action: message))),
+    );
   }
 
   static Widget _detailValue(

@@ -5,7 +5,7 @@ class AuthRepository {
 
   final FirebaseAuth _firebaseAuth;
 
-  Stream<User?> authStateChanges() => _firebaseAuth.authStateChanges();
+  Stream<User?> authStateChanges() => _firebaseAuth.userChanges();
 
   Future<UserCredential> signIn({
     required String email,
@@ -25,6 +25,7 @@ class AuthRepository {
       password: password,
     );
     await credential.user?.updateDisplayName(displayName.trim());
+    await credential.user?.reload();
     return credential;
   }
 
