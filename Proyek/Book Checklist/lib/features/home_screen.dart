@@ -7,6 +7,7 @@ import '../core/widgets/glass_widgets.dart';
 import '../core/widgets/shelf_widgets.dart';
 import '../domain/media_entry.dart';
 import '../providers/app_providers.dart';
+import '../providers/notification_providers.dart';
 import 'social/social_widgets.dart';
 
 class HomeScreen extends ConsumerWidget {
@@ -15,6 +16,7 @@ class HomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final entries = ref.watch(mediaEntriesProvider);
+    final unreadNotifications = ref.watch(unreadNotificationCountProvider);
     final name = ref.watch(profileNameProvider).asData?.value ?? 'Reader';
     final hour = DateTime.now().hour;
     final greeting = hour < 12
@@ -123,6 +125,21 @@ class HomeScreen extends ConsumerWidget {
                                       ),
                                 ),
                                 const Spacer(),
+                                IconButton.filledTonal(
+                                  onPressed: () =>
+                                      context.push('/notifications'),
+                                  tooltip: 'Notifications',
+                                  icon: Badge.count(
+                                    count: unreadNotifications,
+                                    isLabelVisible: unreadNotifications > 0,
+                                    child: Icon(
+                                      unreadNotifications > 0
+                                          ? Icons.notifications_rounded
+                                          : Icons.notifications_outlined,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
                                 IconButton.filledTonal(
                                   onPressed: () => context.push('/search'),
                                   tooltip: 'Search your shelf',

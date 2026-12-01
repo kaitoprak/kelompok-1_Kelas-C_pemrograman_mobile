@@ -60,3 +60,7 @@ env.json
 android/key.properties
 *.jks
 *.keystore
+
+# Push server local deployment & Firebase Admin credentials
+**/.vercel
+*firebase-adminsdk*.json

@@ -39,6 +39,9 @@ abstract interface class SocialRepository {
   Future<List<UserProfile>> followers(String uid);
   Future<List<UserProfile>> following(String uid);
 
+  /// Realtime stream of user IDs currently following [uid].
+  Stream<List<String>> watchFollowerIds(String uid);
+
   /// Public entries shared by [uid], newest first.
   Future<List<PublicMediaEntry>> publicShelf(String uid);
 
@@ -196,6 +199,19 @@ class FirestoreSocialRepository implements SocialRepository {
   @override
   Future<List<UserProfile>> following(String uid) async =>
       _profilesFor(await _followingIds(uid));
+
+  @override
+  Stream<List<String>> watchFollowerIds(String uid) => _follows
+      .where('followeeId', isEqualTo: uid)
+      .limit(_listLimit)
+      .snapshots()
+      .map(
+        (snapshot) => [
+          for (final doc in snapshot.docs)
+            if (doc.data()['followerId'] is String)
+              doc.data()['followerId'] as String,
+        ],
+      );
 
   Future<List<String>> _followingIds(String uid) async {
     final snapshot = await _follows

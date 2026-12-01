@@ -16,6 +16,7 @@ import '../core/widgets/glass_widgets.dart';
 import '../core/widgets/shelf_widgets.dart';
 import '../domain/media_entry.dart';
 import '../providers/app_providers.dart';
+import '../providers/notification_providers.dart';
 import '../providers/social_providers.dart';
 import 'social/social_widgets.dart';
 
@@ -479,6 +480,19 @@ class ProfileScreen extends ConsumerWidget {
     );
     if (confirm != true || !context.mounted) return;
     try {
+      final uid = ref.read(authStateProvider).asData?.value?.uid;
+      if (uid != null) {
+        try {
+          await ref
+              .read(pushNotificationServiceProvider)
+              .removeDeviceToken(
+                uid: uid,
+                firestore: ref.read(firebaseFirestoreProvider),
+              );
+        } catch (_) {
+          // Best-effort token cleanup before signing out.
+        }
+      }
       await ref.read(authRepositoryProvider).signOut();
     } catch (error) {
       if (context.mounted) {

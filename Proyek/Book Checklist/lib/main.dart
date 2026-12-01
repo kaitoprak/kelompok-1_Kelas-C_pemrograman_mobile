@@ -4,8 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 
 import 'app.dart';
+import 'data/notification_service.dart';
 import 'firebase_options.dart';
 
 void main() {
@@ -50,6 +52,11 @@ class _FirebaseBootstrapState extends State<FirebaseBootstrap> {
     if (_firestoreEmulator.isNotEmpty) {
       final address = _parseEmulatorAddress(_firestoreEmulator);
       FirebaseFirestore.instance.useFirestoreEmulator(address.$1, address.$2);
+    }
+    if (!kIsWeb) {
+      FirebaseMessaging.onBackgroundMessage(
+        firebaseMessagingBackgroundHandler,
+      );
     }
     return app;
   }

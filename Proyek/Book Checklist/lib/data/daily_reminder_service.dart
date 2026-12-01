@@ -15,7 +15,7 @@ class DailyReminderService {
 
   Future<void> schedule(TimeOfDay time) async {
     _ensureMobile();
-    await (_initialization ??= _initialize());
+    await _ensureInitialized();
     final granted = await _requestPermission();
     if (!granted) throw StateError('Notification permission was not granted.');
 
@@ -26,13 +26,20 @@ class DailyReminderService {
       nextOccurrence(tz.TZDateTime.now(tz.local), time),
       const NotificationDetails(
         android: AndroidNotificationDetails(
-          'daily_reading_reminder',
-          'Daily reminders',
-          channelDescription: 'Optional daily reading and watching reminders.',
-          importance: Importance.defaultImportance,
-          priority: Priority.defaultPriority,
+          'myshelf_high_importance',
+          'MyShelf notifications',
+          channelDescription:
+              'Push alerts, new followers, and pop-up reminders.',
+          importance: Importance.max,
+          priority: Priority.high,
+          playSound: true,
+          enableVibration: true,
         ),
-        iOS: DarwinNotificationDetails(),
+        iOS: DarwinNotificationDetails(
+          presentAlert: true,
+          presentBadge: true,
+          presentSound: true,
+        ),
       ),
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       uiLocalNotificationDateInterpretation:
@@ -59,8 +66,18 @@ class DailyReminderService {
 
   Future<void> cancel() async {
     _ensureMobile();
-    await (_initialization ??= _initialize());
+    await _ensureInitialized();
     await _plugin.cancel(_notificationId);
+  }
+
+  Future<void> _ensureInitialized() async {
+    final future = _initialization ??= _initialize();
+    try {
+      await future;
+    } catch (_) {
+      _initialization = null;
+      rethrow;
+    }
   }
 
   Future<void> _initialize() async {

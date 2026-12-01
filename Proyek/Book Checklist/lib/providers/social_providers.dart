@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/social_repository.dart';
 import '../domain/social_models.dart';
 import 'app_providers.dart';
+import 'notification_providers.dart';
 
 final socialRepositoryProvider = Provider<SocialRepository>(
   (ref) => FirestoreSocialRepository(
@@ -57,6 +60,9 @@ final followingFeedProvider = FutureProvider.autoDispose<List<FeedItem>>((ref) {
 Future<void> setFollowing(WidgetRef ref, String uid, bool follow) async {
   final repository = ref.read(socialRepositoryProvider);
   await (follow ? repository.follow(uid) : repository.unfollow(uid));
+  if (follow) {
+    unawaited(ref.read(pushRelayServiceProvider).notifyFollow(uid));
+  }
   ref
     ..invalidate(isFollowingProvider(uid))
     ..invalidate(followStatsProvider(uid))

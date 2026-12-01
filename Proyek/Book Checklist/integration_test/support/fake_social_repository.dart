@@ -105,6 +105,12 @@ class FakeSocialRepository implements SocialRepository {
   }
 
   @override
+  Stream<List<String>> watchFollowerIds(String uid) => Stream.value([
+    for (final f in follows)
+      if (f.$2 == uid) f.$1,
+  ]);
+
+  @override
   Future<List<PublicMediaEntry>> publicShelf(String uid) async {
     _check();
     return publicEntries.where((e) => e.ownerId == uid).toList();
